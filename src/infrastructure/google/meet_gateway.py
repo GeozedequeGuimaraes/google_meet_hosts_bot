@@ -143,6 +143,16 @@ def configurar_space(meet_service, space_name: str):
     ).execute()
 
 
+def criar_space(meet_service) -> dict:
+    """Cria um novo space via Meet API e retorna o objeto completo.
+
+    Spaces criados via API pertencem à conta chamadora, então spaces.patch
+    e spaces.members.create funcionam sem restrição de licença extra.
+    Retorna dict com 'name', 'meetingUri' e 'meetingCode'.
+    """
+    return meet_service.spaces().create(body={}).execute()
+
+
 def listar_membros(meet_service, space_name: str):
     resposta = meet_service.spaces().members().list(parent=space_name).execute()
     return resposta.get("members", [])
@@ -162,8 +172,12 @@ def adicionar_coorganizador(meet_service, space_name: str, email: str):
         ).execute()
         return True, "ok"
     except Exception as e:
+        err = str(e)
+        if "409" in err or "ALREADY_EXISTS" in err or "already exists" in err.lower():
+            logger.info("Co-host %s já existe em %s — nada a fazer.", email, space_name)
+            return True, "already_exists"
         logger.warning("Falha ao adicionar %s como coorganizador: %s", email, e)
-        return False, str(e)
+        return False, err
 
 
 def promover_convidados(meet_service, space_name: str, convidados):

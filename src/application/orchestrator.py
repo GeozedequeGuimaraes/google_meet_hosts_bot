@@ -23,7 +23,8 @@ from src.infrastructure.google.calendar_gateway import (
     adicionar_convidados_ao_evento,
     atualizar_cor_do_evento,
 )
-from src.infrastructure.google.meet_gateway import resolver_nome_do_space_com_servico, configurar_space, promover_convidados
+from src.infrastructure.google.meet_gateway import resolver_nome_do_space_com_servico, configurar_space, promover_convidados, criar_space
+from src.infrastructure.google.calendar_gateway import substituir_conferencia_por_space_api
 from src.infrastructure.google.color_state import resolver_color_id_por_nome, STATUS_NOMES
 from src.infrastructure.google.gmail_gateway import enviar_email_coorganizador, enviar_relatorio
 from src.application.incident_service import IncidentStore, create_incident
@@ -140,8 +141,25 @@ def processar_evento(calendar_service, meet_service, calendar_id, evento, cores_
         err = str(e)
         is_permission = "403" in err or "PERMISSION_DENIED" in err
         logger.error("Nao foi possivel configurar o espaco do Meet para '%s': %s", titulo, e)
-        if incident_store is not None:
-            # 403 = conta sem permissão na edição do Workspace — registra como aviso, não bloqueia
+        config_falhou = True
+        # Fallback: space gerado pelo Calendar não é gerenciável — cria um via API
+        if is_permission and not dry_run:
+            try:
+                novo_space = criar_space(meet_service)
+                space_name = novo_space["name"]
+                logger.info("Space API criado para '%s': %s (%s)", titulo, space_name, novo_space.get("meetingUri"))
+                try:
+                    substituir_conferencia_por_space_api(calendar_service, calendar_id, event_id, novo_space)
+                    logger.info("Conferência do evento '%s' atualizada para o novo space.", titulo)
+                except Exception as upd_err:
+                    logger.warning("Não foi possível atualizar conferência de '%s': %s", titulo, upd_err)
+                configurar_space(meet_service, space_name)
+                config_falhou = False
+                logger.info("Fallback bem-sucedido para '%s' — usando space API %s.", titulo, space_name)
+            except Exception as fallback_err:
+                logger.error("Fallback com space API falhou para '%s': %s", titulo, fallback_err)
+
+        if config_falhou and incident_store is not None:
             severidade = "warning" if is_permission else "error"
             incidente = create_incident(
                 store=incident_store,
@@ -157,15 +175,13 @@ def processar_evento(calendar_service, meet_service, calendar_id, evento, cores_
                 incident_store.add_tags(incidente["id"], tags)
             if notification_router is not None and not is_permission:
                 notification_router.send(incidente)
-        config_falhou = True
-        # Se não conseguimos nem resolver o space_name, não tem como prosseguir
-        if space_name is None:
+
+        if config_falhou and space_name is None:
             if not dry_run:
                 atualizar_cor_do_evento(calendar_service, calendar_id, event_id, cores_id["falha_coorganizador_aviso"])
             if incident_store is not None:
                 incident_store.log_processing(event_id, titulo, "falha_configuracao", dry_run=dry_run)
             return {"status": "falha_configuracao", "titulo": titulo, "falhados": convidados}
-        # Se temos o space_name mas só falhou o patch, continua para o co-organizador
 
     if not convidados:
         if not dry_run:
@@ -304,7 +320,15 @@ def rodar_bot(calendar_service, meet_service, gmail_service, config):
     if (eventos_manuais or eventos_com_falha) and config.report_email_override:
         enviar_relatorio(gmail_service, config.report_email_override, eventos_manuais, eventos_com_falha)
 
+    n_falhas = len(eventos_com_falha)
+    n_ok = len(pendentes) - n_falhas
     logger.info(
-        "Processamento concluido. Manuais: %d. Falhas: %d.",
-        len(eventos_manuais), len(eventos_com_falha)
+        "Processamento concluido. OK: %d. Falhas: %d. Ignorados (manual): %d.",
+        n_ok, n_falhas, len(eventos_manuais),
     )
+    return {
+        "total": len(pendentes),
+        "ok": n_ok,
+        "falhas": n_falhas,
+        "ignorados": len(eventos_manuais),
+    }

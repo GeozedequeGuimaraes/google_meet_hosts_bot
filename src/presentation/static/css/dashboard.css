@@ -357,6 +357,8 @@ tbody tr:hover { background: #fafbf7; }
 .button.primary { background: var(--brand-2); color: #fff; }
 .button.secondary { background: transparent; color: var(--ink-2); border: 1px solid var(--line); }
 .button.secondary:hover { background: var(--soft); }
+.button.danger { background: transparent; color: #c0392b; border: 1px solid #e8c5c2; }
+.button.danger:hover { background: #fdf0ef; }
 /* links usados como botão não devem esticar no grid */
 a.button { display: inline-flex; align-items: center; }
 

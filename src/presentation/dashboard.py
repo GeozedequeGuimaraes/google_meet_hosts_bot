@@ -133,6 +133,12 @@ def create_app(
             )
         return IncidentResponse.from_dict(updated)
 
+    @app.delete("/incidents/{incident_id}")
+    def delete_incident(incident_id: str, _: str = Depends(_verify_credentials)):
+        _get_or_404(incident_store, incident_id)
+        incident_store.delete_incident(incident_id)
+        return {"deleted": incident_id}
+
     @app.post("/incidents/{incident_id}/reopen")
     def reopen_incident(incident_id: str, _: str = Depends(_verify_credentials)):
         _get_or_404(incident_store, incident_id)
@@ -172,7 +178,7 @@ def create_app(
 
     # ── Disparo manual do bot ─────────────────────────────────────────────
 
-    _bot_state: dict = {"status": "idle", "message": "Aguardando disparo.", "last_run": None}
+    _bot_state: dict = {"status": "idle", "message": "Aguardando disparo.", "last_run": None, "results": None}
     _bot_lock = threading.Lock()
 
     @app.post("/run")
@@ -192,9 +198,10 @@ def create_app(
                 )
                 _bot_state["message"] = "Processando eventos do calendário..."
                 from src.application.orchestrator import rodar_bot
-                rodar_bot(cal_svc, meet_svc, gmail_svc, config)
+                results = rodar_bot(cal_svc, meet_svc, gmail_svc, config)
                 _bot_state["status"] = "done"
                 _bot_state["message"] = "Concluído com sucesso."
+                _bot_state["results"] = results
             except Exception as exc:
                 _bot_state["status"] = "error"
                 _bot_state["message"] = str(exc)
@@ -235,6 +242,18 @@ def create_app(
             "credentials": os.path.exists(_base_config.credentials_path),
             "token": os.path.exists(_base_config.token_path),
         }
+
+    @app.get("/setup/account")
+    def setup_account(_: str = Depends(_verify_credentials)):
+        if not os.path.exists(_base_config.token_path):
+            return {"email": None}
+        try:
+            from src.infrastructure.google.auth import construir_servicos
+            cal_svc, _, _, _ = construir_servicos(_base_config.credentials_path, _base_config.token_path)
+            cal = cal_svc.calendars().get(calendarId="primary").execute()
+            return {"email": cal.get("id")}
+        except Exception as exc:
+            return {"email": None, "error": str(exc)}
 
     @app.post("/setup/credentials")
     async def upload_credentials(

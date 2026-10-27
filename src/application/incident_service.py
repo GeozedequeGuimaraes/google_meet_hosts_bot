@@ -270,6 +270,12 @@ class IncidentStore:
         )
         return self._repo.get_by_id(incident_id).to_dict()
 
+    def delete_incident(self, incident_id: str) -> None:
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute("DELETE FROM reprocess_jobs WHERE incident_id = ?", (incident_id,))
+            conn.execute("DELETE FROM incidents WHERE id = ?", (incident_id,))
+            conn.commit()
+
     def log_processing(self, event_id: str, event_title: str, status: str, dry_run: bool = False) -> None:
         """Registra cada reunião processada — sucesso ou falha — para os KPIs do dashboard."""
         import uuid

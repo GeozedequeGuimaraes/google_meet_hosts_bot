@@ -336,6 +336,15 @@ const createTableRow = item => {
   } else if (activeView === VIEW.ENCERRADOS) {
     const reopen = createButton('Devolver ao Dashboard', 'button secondary', e => { e.stopPropagation(); _doAction(item.id, 'reopen', reopen); });
     actions.appendChild(reopen);
+    const del = createButton('Excluir', 'button danger', e => {
+      e.stopPropagation();
+      if (!confirm('Excluir permanentemente este registro? Essa ação não pode ser desfeita.')) return;
+      del.disabled = true; del.textContent = '…';
+      fetch(`/incidents/${encodeURIComponent(item.id)}`, { method: 'DELETE' })
+        .then(r => r.ok ? loadIncidents() : alert('Erro ao excluir.'))
+        .catch(() => alert('Erro ao excluir.'));
+    });
+    actions.appendChild(del);
   }
   actionsCell.appendChild(actions);
   row.appendChild(actionsCell);
@@ -389,6 +398,16 @@ const createCardFooter = (item, isReprocessed) => {
 
   const reopen = createButton('Devolver', 'button secondary', e => { e.stopPropagation(); _doAction(item.id, 'reopen', reopen); });
   footer.appendChild(reopen);
+  const del = createButton('Excluir', 'button danger', e => {
+    e.stopPropagation();
+    if (!confirm('Excluir permanentemente este registro? Essa ação não pode ser desfeita.')) return;
+    del.disabled = true;
+    del.textContent = '…';
+    fetch(`/incidents/${encodeURIComponent(item.id)}`, { method: 'DELETE' })
+      .then(r => r.ok ? loadIncidents() : alert('Erro ao excluir.'))
+      .catch(() => alert('Erro ao excluir.'));
+  });
+  footer.appendChild(del);
   return footer;
 };
 
@@ -636,7 +655,14 @@ const refreshConnectionStatus = async () => {
   try {
     const res  = await fetch('/setup/status');
     if (!res.ok) return;
-    _setConnUI(await res.json());
+    const data = await res.json();
+    _setConnUI(data);
+    if (data.credentials && data.token) {
+      fetch('/setup/account').then(r => r.ok ? r.json() : null).then(info => {
+        const el = document.getElementById('conn-account-email');
+        if (el && info && info.email) el.textContent = info.email;
+      }).catch(() => {});
+    }
   } catch {}
 };
 
@@ -829,11 +855,30 @@ loadIncidents()
   });
 
 /* ── Botão "Rodar bot agora" ── */
-const runBtn    = document.getElementById('run-bot-btn');
-const runStatus = document.getElementById('run-bot-status');
+const runBtn       = document.getElementById('run-bot-btn');
+const runStatus    = document.getElementById('run-bot-status');
+const runScoreboard = document.getElementById('run-scoreboard');
 let _pollTimer  = null;
 
-const _setRunUI = (status, message) => {
+const _renderScoreboard = results => {
+  runScoreboard.replaceChildren();
+  if (!results) { runScoreboard.hidden = true; return; }
+  const items = [
+    { label: 'processados', value: results.total,    color: '#444' },
+    { label: 'ok',          value: results.ok,       color: '#167654' },
+    { label: 'com falha',   value: results.falhas,   color: results.falhas > 0 ? '#b94034' : '#888' },
+    { label: 'ignorados',   value: results.ignorados, color: '#888' },
+  ];
+  items.forEach(({ label, value, color }) => {
+    const chip = document.createElement('span');
+    chip.style.cssText = `font-size:0.8rem;padding:3px 10px;border-radius:20px;background:var(--soft);color:${color};font-weight:600;white-space:nowrap;`;
+    chip.textContent = `${value} ${label}`;
+    runScoreboard.appendChild(chip);
+  });
+  runScoreboard.hidden = false;
+};
+
+const _setRunUI = (status, message, results) => {
   const running = status === 'running';
   runBtn.disabled = running;
   runBtn.innerHTML = running
@@ -841,13 +886,15 @@ const _setRunUI = (status, message) => {
     : 'Rodar bot agora';
   runStatus.textContent = message || '';
   runStatus.style.color = status === 'error' ? '#b94034' : status === 'done' ? '#167654' : '';
+  if (status === 'done') _renderScoreboard(results || null);
+  else if (status === 'running') runScoreboard.hidden = true;
 };
 
 const _pollStatus = async () => {
   try {
     const res = await fetch('/run/status');
     const s   = await res.json();
-    _setRunUI(s.status, s.message);
+    _setRunUI(s.status, s.message, s.results);
     if (s.status === 'running') {
       _pollTimer = setTimeout(_pollStatus, 2000);
     } else {

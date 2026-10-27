@@ -21,31 +21,31 @@ STATUS_NOMES = {
     "falha_coorganizador_aviso": "Tomato",
 }
 
-# Valores de referência da paleta padrão do Calendar. CONFIRME com
-# colors().get() antes de usar em produção, pois podem variar.
-HEX_CONHECIDOS = {
-    "Graphite": "#616161",
-    "Peacock": "#4a86e8",
-    "Banana": "#f6c026",
-    "Grape": "#9a6ade",
-    "Tomato": "#d60000",
+# IDs padronizados do Google Calendar — válidos em qualquer conta.
+# Fonte: https://developers.google.com/calendar/api/v3/reference/colors
+_NOME_PARA_ID = {
+    "Lavender":  "1",
+    "Sage":      "2",
+    "Grape":     "3",
+    "Flamingo":  "4",
+    "Banana":    "5",
+    "Tangerine": "6",
+    "Peacock":   "7",
+    "Graphite":  "8",
+    "Blueberry": "9",
+    "Basil":     "10",
+    "Tomato":    "11",
 }
 
 
 def resolver_color_id_por_nome(calendar_service, nome_desejado: str) -> str | None:
-    """Descobre qual colorId corresponde a um nome de status, comparando o
-    hexadecimal de referência com o que colors().get() devolve na conta
-    atual. Retorna None se a cor não existir na paleta (ex: contas sem Workspace).
+    """Retorna o colorId padronizado para o nome de cor informado.
+
+    Os IDs 1-11 são fixos em todas as contas do Google Calendar.
+    O parâmetro calendar_service é mantido por compatibilidade de assinatura.
     """
-    hex_alvo = HEX_CONHECIDOS.get(nome_desejado)
-    if not hex_alvo:
+    color_id = _NOME_PARA_ID.get(nome_desejado)
+    if not color_id:
         logger.warning("Nome de cor desconhecido: %s", nome_desejado)
         return None
-
-    paleta = calendar_service.colors().get().execute()
-    for color_id, dados in paleta.get("event", {}).items():
-        if dados.get("background", "").lower() == hex_alvo.lower():
-            return color_id
-
-    logger.warning("Cor '%s' (%s) nao encontrada na paleta da conta — colorId ignorado.", nome_desejado, hex_alvo)
-    return None
+    return color_id

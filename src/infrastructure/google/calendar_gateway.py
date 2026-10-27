@@ -89,6 +89,35 @@ def atualizar_cor_do_evento(calendar_service, calendar_id, event_id, color_id):
     ).execute()
 
 
+def substituir_conferencia_por_space_api(calendar_service, calendar_id, event_id, space: dict):
+    """Atualiza o evento para usar um space criado via Meet API.
+
+    Necessário quando o espaço gerado automaticamente pelo Calendar não pode
+    ser gerenciado via API (403). O space passado deve vir de meet_gateway.criar_space().
+    """
+    meet_uri  = space.get("meetingUri", "")
+    meet_code = space.get("meetingCode", "")
+    return calendar_service.events().patch(
+        calendarId=calendar_id,
+        eventId=event_id,
+        conferenceDataVersion=1,
+        body={
+            "conferenceData": {
+                "conferenceSolution": {
+                    "key": {"type": "hangoutsMeet"},
+                    "name": "Google Meet",
+                },
+                "entryPoints": [{
+                    "entryPointType": "video",
+                    "uri": meet_uri,
+                    "label": f"meet.google.com/{meet_code}",
+                }],
+                "conferenceId": meet_code,
+            }
+        },
+    ).execute()
+
+
 def adicionar_convidados_ao_evento(calendar_service, calendar_id, event_id, evento, novos_emails):
     """Adiciona novos convidados (ex: encontrados na descricao) usando
     events().patch(), sem precisar digitar nada em nenhum campo de tela.
