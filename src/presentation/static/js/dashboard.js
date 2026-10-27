@@ -62,7 +62,8 @@ const savedViews = [
 
 
 /* ── Roteamento por hash ── */
-const ROUTE_CONFIG = 'ajustes';
+const ROUTE_CONFIG     = 'ajustes';
+const ROUTE_CONNECTION = 'conexao';
 
 const navigate = id => { if (location.hash !== `#${id}`) location.hash = id; };
 
@@ -86,8 +87,12 @@ const detailBody        = document.getElementById('detail-body');
 const detailClose       = document.getElementById('detail-close');
 const confirmModal      = document.getElementById('confirm-modal');
 const configPanel       = document.getElementById('config-panel');
+const connectionPanel   = document.getElementById('connection-panel');
 const incidentsPanel    = document.getElementById('incidents-panel');
 const btnConfig         = document.getElementById('btn-config');
+const btnConnection     = document.getElementById('btn-connection');
+const connDot           = document.getElementById('conn-dot');
+const connBanner        = document.getElementById('connection-banner');
 const configForm        = document.getElementById('config-form');
 const configFeedback    = document.getElementById('config-feedback');
 const sessionSearchEl   = document.getElementById('session-search');
@@ -606,12 +611,43 @@ const postAction = (id, action, button) => {
 
 /* ── Config panel ── */
 const showConfigPanel = () => {
-  incidentsPanel.hidden = true;
-  configPanel.hidden    = false;
+  incidentsPanel.hidden  = true;
+  connectionPanel.hidden = true;
+  configPanel.hidden     = false;
   clearNavActive();
   btnConfig.classList.add('active');
   navigate(ROUTE_CONFIG);
   fetchConfig();
+};
+
+/* ── Connection panel ── */
+const _setConnUI = ({ credentials, token }) => {
+  const connected = credentials && token;
+  connDot.className = `conn-status-dot ${connected ? 'ok' : token === undefined ? '' : 'err'}`;
+  connBanner.hidden = connected;
+  document.getElementById('conn-status-ok').hidden          = !connected;
+  document.getElementById('conn-status-needs-auth').hidden  = connected || !credentials;
+  document.getElementById('conn-status-needs-upload').hidden = connected || credentials;
+  document.getElementById('conn-step1-section').hidden      = credentials;
+  document.getElementById('conn-step2-section').hidden      = !credentials || token;
+};
+
+const refreshConnectionStatus = async () => {
+  try {
+    const res  = await fetch('/setup/status');
+    if (!res.ok) return;
+    _setConnUI(await res.json());
+  } catch {}
+};
+
+const showConnectionPanel = () => {
+  incidentsPanel.hidden  = true;
+  configPanel.hidden     = true;
+  connectionPanel.hidden = false;
+  clearNavActive();
+  btnConnection.classList.add('active');
+  navigate(ROUTE_CONNECTION);
+  refreshConnectionStatus();
 };
 
 const showFeedback = (msg, ok) => {
@@ -658,6 +694,8 @@ document.getElementById('confirm-ok').addEventListener('click', async () => {
 });
 
 btnConfig.addEventListener('click', showConfigPanel);
+btnConnection.addEventListener('click', showConnectionPanel);
+document.getElementById('conn-banner-btn').addEventListener('click', showConnectionPanel);
 
 /* item 3: configForm submit driven por CONFIG_FIELDS */
 configForm.addEventListener('submit', async e => {
@@ -680,23 +718,21 @@ window.addEventListener('hashchange', () => {
   const route = currentRoute();
   if (route === ROUTE_CONFIG) {
     showConfigPanel();
+  } else if (route === ROUTE_CONNECTION) {
+    showConnectionPanel();
   } else {
     const view = savedViews.find(v => v.id === route) || savedViews[0];
-    if (configPanel && !configPanel.hidden) {
-      configPanel.hidden    = true;
-      incidentsPanel.hidden = false;
-      btnConfig.classList.remove('active');
-    }
+    configPanel.hidden     = true;
+    connectionPanel.hidden = true;
+    incidentsPanel.hidden  = false;
+    clearNavActive();
     activeView = view.id;
     setFilters(view.filters);
     renderAll();
   }
 });
 
-/* ── Setup de credenciais ── */
-const setupPanel      = document.getElementById('setup-panel');
-const setupStep1      = document.getElementById('setup-step-1');
-const setupStep2      = document.getElementById('setup-step-2');
+/* ── Conexão Google — upload e authorize ── */
 const credentialsFile = document.getElementById('credentials-file');
 const uploadLabel     = document.getElementById('setup-upload-label');
 const fileNameSpan    = document.getElementById('setup-file-name');
@@ -705,8 +741,8 @@ const step1Feedback   = document.getElementById('setup-step1-feedback');
 const step2Feedback   = document.getElementById('setup-step2-feedback');
 
 const showSetupFeedback = (el, msg, ok) => {
-  el.textContent = msg;
-  el.className   = `setup-feedback ${ok ? 'ok' : 'err'}`;
+  el.textContent   = msg;
+  el.className     = `setup-feedback ${ok ? 'ok' : 'err'}`;
   el.style.display = 'block';
 };
 
@@ -726,7 +762,7 @@ credentialsFile.addEventListener('change', () => {
 uploadBtn.addEventListener('click', async () => {
   const file = credentialsFile.files[0];
   if (!file) return;
-  uploadBtn.disabled = true;
+  uploadBtn.disabled    = true;
   uploadBtn.textContent = 'Enviando…';
   try {
     const form = new FormData();
@@ -735,76 +771,62 @@ uploadBtn.addEventListener('click', async () => {
     const data = await res.json();
     if (!res.ok) {
       showSetupFeedback(step1Feedback, data.detail || 'Erro ao enviar arquivo.', false);
-      uploadBtn.disabled = false;
-      uploadBtn.textContent = 'Próximo';
+      uploadBtn.disabled    = false;
+      uploadBtn.textContent = 'Enviar credenciais';
       return;
     }
-    setupStep1.hidden = true;
-    setupStep2.hidden = false;
+    refreshConnectionStatus();
   } catch {
     showSetupFeedback(step1Feedback, 'Erro de conexão.', false);
-    uploadBtn.disabled = false;
-    uploadBtn.textContent = 'Próximo';
+    uploadBtn.disabled    = false;
+    uploadBtn.textContent = 'Enviar credenciais';
   }
 });
-
-const _showMain = () => {
-  setupPanel.hidden    = true;
-  document.querySelector('.topbar').hidden = false;
-  document.getElementById('config-panel').hidden = true;
-  document.getElementById('incidents-panel').hidden = false;
-};
-
-const _showSetup = hasCredentials => {
-  setupPanel.hidden    = false;
-  document.querySelector('.topbar').hidden = true;
-  document.getElementById('incidents-panel').hidden = true;
-  setupStep1.hidden = hasCredentials;
-  setupStep2.hidden = !hasCredentials;
-};
-
-const checkSetup = async () => {
-  try {
-    const res  = await fetch('/setup/status');
-    if (!res.ok) return true;
-    const data = await res.json();
-    if (data.credentials && data.token) return true;
-    _showSetup(data.credentials);
-    return false;
-  } catch { return true; }
-};
 
 /* ── Boot — restaura view do hash ── */
 const _bootRoute = currentRoute();
 const _bootView  = savedViews.find(v => v.id === _bootRoute);
 
-if (_bootRoute === ROUTE_CONFIG) {
+if (_bootRoute === ROUTE_CONFIG || _bootRoute === ROUTE_CONNECTION) {
   setFilters(savedViews[0].filters);
 } else {
   activeView = (_bootView || savedViews[0]).id;
   setFilters((_bootView || savedViews[0]).filters);
 }
 
+// Botão "Substituir credenciais" — mostra seção de upload e esconde autorização
+document.getElementById('btn-replace-creds')?.addEventListener('click', () => {
+  document.getElementById('conn-step1-section').hidden = false;
+  document.getElementById('conn-step2-section').hidden = true;
+  document.getElementById('conn-step1-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+
 // Verifica URL para erros de OAuth (ex: usuário cancelou autorização)
-const _urlParams = new URLSearchParams(location.search);
+const _urlParams  = new URLSearchParams(location.search);
 const _setupError = _urlParams.get('setup_error');
 
-checkSetup().then(ready => {
-  if (!ready) {
-    if (_setupError) showSetupFeedback(step2Feedback, `Autorização cancelada: ${_setupError}`, false);
-    return;
-  }
-  loadIncidents()
-    .then(() => { if (_bootRoute === ROUTE_CONFIG) showConfigPanel(); })
-    .catch(err => {
-      incidentBody.replaceChildren();
-      const row  = document.createElement('tr');
-      const cell = document.createElement('td');
-      cell.colSpan = 7; cell.className = 'empty'; cell.textContent = err.message;
-      row.appendChild(cell);
-      incidentBody.appendChild(row);
-    });
-});
+// Atualiza indicadores de status sem bloquear o dashboard
+refreshConnectionStatus();
+
+loadIncidents()
+  .then(() => {
+    if (_setupError) {
+      showConnectionPanel();
+      showSetupFeedback(step2Feedback, `Autorização cancelada: ${_setupError}`, false);
+    } else if (_bootRoute === ROUTE_CONNECTION) {
+      showConnectionPanel();
+    } else if (_bootRoute === ROUTE_CONFIG) {
+      showConfigPanel();
+    }
+  })
+  .catch(err => {
+    incidentBody.replaceChildren();
+    const row  = document.createElement('tr');
+    const cell = document.createElement('td');
+    cell.colSpan = 7; cell.className = 'empty'; cell.textContent = err.message;
+    row.appendChild(cell);
+    incidentBody.appendChild(row);
+  });
 
 /* ── Botão "Rodar bot agora" ── */
 const runBtn    = document.getElementById('run-bot-btn');
@@ -814,7 +836,9 @@ let _pollTimer  = null;
 const _setRunUI = (status, message) => {
   const running = status === 'running';
   runBtn.disabled = running;
-  runBtn.textContent = running ? 'Rodando…' : 'Rodar bot agora';
+  runBtn.innerHTML = running
+    ? '<span class="btn-spinner"></span>Rodando…'
+    : 'Rodar bot agora';
   runStatus.textContent = message || '';
   runStatus.style.color = status === 'error' ? '#b94034' : status === 'done' ? '#167654' : '';
 };

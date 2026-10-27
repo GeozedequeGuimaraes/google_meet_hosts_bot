@@ -69,14 +69,16 @@ def test_dashboard_accepts_configured_basic_auth(monkeypatch, tmp_path):
 
 
 def test_dashboard_template_uses_safe_dom_methods():
-    template_path = os.path.join(os.getcwd(), "src", "presentation", "templates", "index.html")
-    with open(template_path, "r", encoding="utf-8") as file:
-        html = file.read()
+    js_path = os.path.join(os.getcwd(), "src", "presentation", "static", "js", "dashboard.js")
+    with open(js_path, "r", encoding="utf-8") as file:
+        js = file.read()
 
+    import re
     # Dados dinâmicos de incidentes devem usar textContent (não innerHTML)
-    assert "textContent" in html
-    # innerHTML só deve ser usado para SVG estático de ícones, não para dados do usuário
-    if "innerHTML" in html:
-        inner_uses = [part.strip()[:60] for part in html.split("innerHTML")[1:]]
-        for use in inner_uses:
-            assert "item." not in use, f"innerHTML usado com dado dinâmico: {use}"
+    assert "textContent" in js
+    # innerHTML não deve injetar dados dinâmicos via template literal: innerHTML = `...${item.
+    dangerous_template = re.findall(r'innerHTML\s*=\s*`[^`]*\$\{item\.', js)
+    assert not dangerous_template, f"innerHTML com dado dinâmico via template literal: {dangerous_template}"
+    # innerHTML não deve injetar dados via concatenação: innerHTML = ... + item.
+    dangerous_concat = re.findall(r'innerHTML\s*=[^;]+\+\s*item\.', js)
+    assert not dangerous_concat, f"innerHTML com dado dinâmico via concatenação: {dangerous_concat}"

@@ -117,8 +117,9 @@ def create_app(
         background_tasks: BackgroundTasks,
         _: str = Depends(_verify_credentials),
     ):
-        incident = _get_or_404(incident_store, incident_id)
-        event_id = incident.get("event_id")
+        _get_or_404(incident_store, incident_id)
+        updated = incident_store.request_manual_reprocess(incident_id)
+        event_id = updated.get("event_id")
         if event_id:
             current_config = apply_db_settings(_base_config, _settings.get_all())
             background_tasks.add_task(
@@ -130,7 +131,7 @@ def create_app(
                 token_path=_base_config.token_path,
                 config=current_config,
             )
-        return IncidentResponse.from_dict(incident)
+        return IncidentResponse.from_dict(updated)
 
     @app.post("/incidents/{incident_id}/reopen")
     def reopen_incident(incident_id: str, _: str = Depends(_verify_credentials)):
@@ -253,20 +254,56 @@ def create_app(
             f.write(content)
         return {"ok": True}
 
+    @app.get("/setup/debug")
+    def setup_debug(_: str = Depends(_verify_credentials)):
+        import json as _json
+        from google_auth_oauthlib.flow import Flow as _Flow
+        if not os.path.exists(_base_config.credentials_path):
+            return {"error": "credentials.json não encontrado", "path": _base_config.credentials_path}
+        with open(_base_config.credentials_path) as f:
+            creds_data = _json.load(f)
+        client_conf = creds_data.get("web", creds_data.get("installed", {}))
+        redirect_uri = client_conf.get("redirect_uris", [""])[0]
+        os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = "1"
+        flow = _Flow.from_client_secrets_file(
+            _base_config.credentials_path,
+            scopes=SCOPES,
+            redirect_uri=redirect_uri,
+        )
+        auth_url, _ = flow.authorization_url(prompt="consent", access_type="offline")
+        from urllib.parse import urlparse, parse_qs
+        parsed = urlparse(auth_url)
+        params = parse_qs(parsed.query)
+        return {
+            "credentials_path": _base_config.credentials_path,
+            "client_type": "web" if "web" in creds_data else "installed",
+            "client_id": client_conf.get("client_id"),
+            "redirect_uris_no_arquivo": client_conf.get("redirect_uris", []),
+            "redirect_uri_enviado_ao_google": params.get("redirect_uri", [""])[0],
+            "auth_url_completa": auth_url,
+        }
+
     @app.get("/setup/authorize")
     def setup_authorize(request: Request, _: str = Depends(_verify_credentials)):
+        import json as _json
         from google_auth_oauthlib.flow import Flow
         if not os.path.exists(_base_config.credentials_path):
             raise HTTPException(status_code=400, detail="credentials.json não encontrado.")
-        os.environ.setdefault("OAUTHLIB_INSECURE_TRANSPORT", "1")
-        redirect_uri = str(request.base_url).rstrip("/") + "/setup/callback"
+        os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = "1"
+        with open(_base_config.credentials_path) as f:
+            creds_data = _json.load(f)
+        client_conf = creds_data.get("web", creds_data.get("installed", {}))
+        redirect_uris = client_conf.get("redirect_uris", [])
+        if not redirect_uris:
+            raise HTTPException(status_code=400, detail="Nenhum redirect_uri encontrado no credentials.json.")
+        redirect_uri = redirect_uris[0]
         flow = Flow.from_client_secrets_file(
             _base_config.credentials_path,
             scopes=SCOPES,
             redirect_uri=redirect_uri,
         )
         auth_url, state = flow.authorization_url(prompt="consent", access_type="offline")
-        _oauth_state.update({"state": state, "redirect_uri": redirect_uri})
+        _oauth_state.update({"state": state, "redirect_uri": redirect_uri, "flow": flow})
         return RedirectResponse(auth_url)
 
     @app.get("/setup/callback")
@@ -279,19 +316,12 @@ def create_app(
         if error:
             return RedirectResponse(f"/?setup_error={error}")
         stored_state = _oauth_state.get("state")
-        redirect_uri = _oauth_state.get("redirect_uri")
-        if not stored_state or state != stored_state:
+        stored_flow = _oauth_state.get("flow")
+        if not stored_state or state != stored_state or stored_flow is None:
             raise HTTPException(status_code=400, detail="Estado OAuth inválido ou sessão expirada.")
-        from google_auth_oauthlib.flow import Flow
-        os.environ.setdefault("OAUTHLIB_INSECURE_TRANSPORT", "1")
-        flow = Flow.from_client_secrets_file(
-            _base_config.credentials_path,
-            scopes=SCOPES,
-            state=stored_state,
-            redirect_uri=redirect_uri,
-        )
-        flow.fetch_token(authorization_response=str(request.url))
-        creds = flow.credentials
+        os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = "1"
+        stored_flow.fetch_token(authorization_response=str(request.url))
+        creds = stored_flow.credentials
         token_path = _base_config.token_path
         os.makedirs(os.path.dirname(os.path.abspath(token_path)), exist_ok=True)
         with open(token_path, "w", encoding="utf-8") as f:

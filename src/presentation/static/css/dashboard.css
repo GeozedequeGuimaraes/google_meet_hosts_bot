@@ -351,11 +351,29 @@ tbody tr:hover { background: #fafbf7; }
   font-weight: 600;
   font-size: 0.75rem;
   white-space: nowrap;
+  text-decoration: none;
 }
 .button:hover { opacity: .85; }
-.button.primary { background: var(--brand-2); }
+.button.primary { background: var(--brand-2); color: #fff; }
 .button.secondary { background: transparent; color: var(--ink-2); border: 1px solid var(--line); }
 .button.secondary:hover { background: var(--soft); }
+/* links usados como botão não devem esticar no grid */
+a.button { display: inline-flex; align-items: center; }
+
+/* Spinner do botão "Rodando…" */
+@keyframes btn-spin { to { transform: rotate(360deg); } }
+.btn-spinner {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border: 2px solid rgba(255,255,255,.35);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: btn-spin .7s linear infinite;
+  margin-right: 7px;
+  flex-shrink: 0;
+}
+#run-bot-btn { display: inline-flex; align-items: center; }
 
 /* ── Badges & tags ── */
 .badge, .tag {
@@ -644,6 +662,57 @@ tbody tr:hover { background: #fafbf7; }
 }
 .setup-feedback.ok   { background: var(--ok-soft);      color: var(--ok); }
 .setup-feedback.err  { background: var(--danger-soft);  color: var(--danger); }
+
+/* ── Conexão Google ── */
+.conn-status-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+  margin-left: auto;
+  flex-shrink: 0;
+  transition: background .2s;
+}
+.conn-status-dot.ok  { background: var(--ok); }
+.conn-status-dot.err { background: var(--danger); }
+
+.conn-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--warning-soft);
+  color: var(--warning);
+  border-radius: 10px;
+  padding: 10px 16px;
+  font-size: 0.83rem;
+  font-weight: 500;
+  margin-bottom: 20px;
+}
+
+.conn-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 4px 12px;
+  border-radius: 999px;
+}
+.conn-badge::before { content: '●'; font-size: 0.6rem; }
+.conn-badge.ok   { background: var(--ok-soft);      color: var(--ok); }
+.conn-badge.err  { background: var(--danger-soft);  color: var(--danger); }
+.conn-badge.warn { background: var(--warning-soft); color: var(--warning); }
+
+.env-snippet {
+  display: block;
+  background: var(--soft);
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 0.78rem;
+  color: var(--ink-2);
+  margin-top: 10px;
+  line-height: 1.8;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
 
 /* ── Responsive ── */
 @media (max-width: 1280px) { .incident-card-grid { grid-template-columns: repeat(2, 1fr); } }

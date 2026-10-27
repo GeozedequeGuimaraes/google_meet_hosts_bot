@@ -13,7 +13,7 @@ from threading import Lock
 
 from src.shared.retry import with_backoff
 
-_MAX_WORKERS = 10  # paralela segura sem estourar rate limits da Google API
+_MAX_WORKERS = 1  # serial para evitar crash de SSL em threads no macOS; voltar para 10 em Linux/produção
 
 from src.infrastructure.google.calendar_gateway import (
     listar_eventos_do_periodo,
@@ -128,6 +128,8 @@ def processar_evento(calendar_service, meet_service, calendar_id, evento, cores_
     _resolver = with_backoff(max_attempts=3, base_delay=2.0)(resolver_nome_do_space_com_servico)
     _configurar = with_backoff(max_attempts=3, base_delay=2.0)(configurar_space)
 
+    space_name = None
+    config_falhou = False
     try:
         space_name = _resolver(meet_service, evento)
         if dry_run:
@@ -135,27 +137,35 @@ def processar_evento(calendar_service, meet_service, calendar_id, evento, cores_
         else:
             _configurar(meet_service, space_name)
     except Exception as e:
+        err = str(e)
+        is_permission = "403" in err or "PERMISSION_DENIED" in err
         logger.error("Nao foi possivel configurar o espaco do Meet para '%s': %s", titulo, e)
         if incident_store is not None:
+            # 403 = conta sem permissão na edição do Workspace — registra como aviso, não bloqueia
+            severidade = "warning" if is_permission else "error"
             incidente = create_incident(
                 store=incident_store,
                 event_id=event_id,
                 incident_type="MEET_SPACE_CONFIG_FAILED",
-                summary=_gerar_summary("MEET_SPACE_CONFIG_FAILED", titulo, motivo=str(e)),
-                severity="error",
+                summary=_gerar_summary("MEET_SPACE_CONFIG_FAILED", titulo, motivo=err),
+                severity=severidade,
                 user_email=None,
-                metadata={"title": titulo, "reason": str(e)},
+                metadata={"title": titulo, "reason": err},
             )
             tags = _gerar_tags("MEET_SPACE_CONFIG_FAILED", evento, incidente)
             if tags:
                 incident_store.add_tags(incidente["id"], tags)
-            if notification_router is not None:
+            if notification_router is not None and not is_permission:
                 notification_router.send(incidente)
-        if not dry_run:
-            atualizar_cor_do_evento(calendar_service, calendar_id, event_id, cores_id["falha_coorganizador_aviso"])
-        if incident_store is not None:
-            incident_store.log_processing(event_id, titulo, "falha_configuracao", dry_run=dry_run)
-        return {"status": "falha_configuracao", "titulo": titulo, "falhados": convidados}
+        config_falhou = True
+        # Se não conseguimos nem resolver o space_name, não tem como prosseguir
+        if space_name is None:
+            if not dry_run:
+                atualizar_cor_do_evento(calendar_service, calendar_id, event_id, cores_id["falha_coorganizador_aviso"])
+            if incident_store is not None:
+                incident_store.log_processing(event_id, titulo, "falha_configuracao", dry_run=dry_run)
+            return {"status": "falha_configuracao", "titulo": titulo, "falhados": convidados}
+        # Se temos o space_name mas só falhou o patch, continua para o co-organizador
 
     if not convidados:
         if not dry_run:

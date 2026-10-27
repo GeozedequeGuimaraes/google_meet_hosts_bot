@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"/>
+<title>Relatório Técnico — Conexão OAuth Google</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap');
+
+  :root {
+    --brand: #004f45;
+    --brand-2: #0d7661;
+    --ink: #1a2130;
+    --ink-2: #48515f;
+    --muted: #8a94a3;
+    --line: #e5e8e1;
+    --ok: #167654;
+    --ok-soft: #e5f6ee;
+    --danger: #b94034;
+    --danger-soft: #fdece9;
+    --warning: #96630c;
+    --warning-soft: #fff3dc;
+    --info: #1e5fa8;
+    --info-soft: #e8f0fb;
+    --page: #f8f9f6;
+    --card: #ffffff;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Inter', system-ui, sans-serif;
+    background: var(--page);
+    color: var(--ink);
+    font-size: 14px;
+    line-height: 1.7;
+    padding: 40px 20px;
+  }
+
+  .doc {
+    max-width: 780px;
+    margin: 0 auto;
+    background: var(--card);
+    border-radius: 16px;
+    padding: 56px 64px;
+    box-shadow: 0 4px 32px rgba(0,0,0,.07);
+  }
+
+  /* Cabeçalho */
+  .cover { border-bottom: 2px solid var(--line); padding-bottom: 36px; margin-bottom: 40px; }
+  .cover-label { font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--brand-2); margin-bottom: 12px; }
+  .cover h1 { font-size: 26px; font-weight: 700; color: var(--ink); line-height: 1.3; margin-bottom: 12px; }
+  .cover .subtitle { font-size: 14px; color: var(--ink-2); line-height: 1.6; }
+  .cover .meta { display: flex; gap: 28px; margin-top: 20px; flex-wrap: wrap; }
+  .cover .meta-item { font-size: 12px; color: var(--muted); }
+  .cover .meta-item strong { color: var(--ink-2); font-weight: 600; display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 2px; }
+
+  /* Índice */
+  .toc { background: var(--page); border-radius: 10px; padding: 24px 28px; margin-bottom: 40px; }
+  .toc h3 { font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-bottom: 14px; }
+  .toc ol { padding-left: 20px; }
+  .toc li { font-size: 13px; color: var(--ink-2); padding: 3px 0; }
+  .toc li .num { color: var(--brand-2); font-weight: 700; }
+
+  /* Seções */
+  .section { margin-bottom: 48px; }
+  .section-header { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 20px; }
+  .section-num { width: 32px; height: 32px; border-radius: 8px; background: var(--brand); color: #fff; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 2px; }
+  .section h2 { font-size: 18px; font-weight: 700; color: var(--ink); margin-bottom: 4px; }
+  .section .section-lead { font-size: 13px; color: var(--muted); }
+
+  p { margin-bottom: 14px; color: var(--ink-2); }
+  p:last-child { margin-bottom: 0; }
+
+  /* Blocos de destaque */
+  .block { border-radius: 10px; padding: 18px 22px; margin: 20px 0; }
+  .block.error { background: var(--danger-soft); border-left: 4px solid var(--danger); }
+  .block.error .block-title { color: var(--danger); font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 8px; }
+  .block.warning { background: var(--warning-soft); border-left: 4px solid var(--warning); }
+  .block.warning .block-title { color: var(--warning); font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 8px; }
+  .block.ok { background: var(--ok-soft); border-left: 4px solid var(--ok); }
+  .block.ok .block-title { color: var(--ok); font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 8px; }
+  .block.info { background: var(--info-soft); border-left: 4px solid var(--info); }
+  .block.info .block-title { color: var(--info); font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 8px; }
+  .block p { margin: 0; }
+
+  /* Código */
+  code { font-family: 'JetBrains Mono', monospace; font-size: 12px; background: #f0f2ed; color: var(--brand); padding: 2px 6px; border-radius: 4px; }
+  pre { background: #1a2130; color: #e8edf2; border-radius: 10px; padding: 20px 24px; font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 1.7; margin: 16px 0; overflow-x: auto; }
+  pre .comment { color: #6b7a8f; }
+  pre .keyword { color: #79c0ff; }
+  pre .string { color: #a5d6ff; }
+  pre .error-line { background: rgba(185,64,52,.25); display: block; margin: 0 -24px; padding: 0 24px; }
+  pre .ok-line { background: rgba(22,118,84,.2); display: block; margin: 0 -24px; padding: 0 24px; }
+
+  /* Timeline de erros */
+  .timeline { position: relative; padding-left: 28px; margin: 20px 0; }
+  .timeline::before { content: ''; position: absolute; left: 9px; top: 8px; bottom: 8px; width: 2px; background: var(--line); }
+  .timeline-item { position: relative; margin-bottom: 20px; }
+  .timeline-item::before { content: ''; position: absolute; left: -23px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--brand-2); border: 2px solid #fff; box-shadow: 0 0 0 2px var(--brand-2); }
+  .timeline-item.fail::before { background: var(--danger); box-shadow: 0 0 0 2px var(--danger); }
+  .timeline-item.ok::before { background: var(--ok); box-shadow: 0 0 0 2px var(--ok); }
+  .timeline-item .tl-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-bottom: 4px; }
+  .timeline-item p { margin: 0; font-size: 13px; }
+
+  /* Diagrama de fluxo */
+  .flow { display: flex; flex-direction: column; gap: 0; margin: 20px 0; }
+  .flow-step { display: flex; align-items: stretch; gap: 0; }
+  .flow-box { background: var(--page); border: 1.5px solid var(--line); border-radius: 8px; padding: 10px 16px; font-size: 12px; font-weight: 600; color: var(--ink-2); flex: 1; text-align: center; }
+  .flow-box.actor { background: var(--info-soft); border-color: var(--info); color: var(--info); }
+  .flow-box.server { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+  .flow-box.google { background: #fce8e6; border-color: #ea4335; color: #c5221f; }
+  .flow-arrow { display: flex; align-items: center; padding: 0 8px; color: var(--muted); font-size: 16px; }
+  .flow-connector { display: flex; justify-content: center; align-items: center; height: 24px; color: var(--muted); font-size: 18px; }
+
+  /* Tabela comparativa */
+  table { width: 100%; border-collapse: collapse; margin: 20px 0; font-size: 13px; }
+  th { background: var(--page); color: var(--ink-2); font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; padding: 10px 14px; text-align: left; border-bottom: 2px solid var(--line); }
+  td { padding: 10px 14px; border-bottom: 1px solid var(--line); color: var(--ink-2); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  td.badge-err { font-weight: 700; color: var(--danger); }
+  td.badge-ok { font-weight: 700; color: var(--ok); }
+
+  /* Divisor */
+  hr { border: none; border-top: 1.5px solid var(--line); margin: 40px 0; }
+
+  /* Rodapé */
+  .footer { margin-top: 48px; padding-top: 24px; border-top: 1.5px solid var(--line); display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--muted); }
+
+  @media print {
+    body { padding: 0; background: white; }
+    .doc { box-shadow: none; border-radius: 0; padding: 48px 56px; max-width: 100%; }
+    pre { page-break-inside: avoid; }
+    .section { page-break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="doc">
+
+  <!-- Capa -->
+  <div class="cover">
+    <div class="cover-label">Relatório Técnico — V-Lab UFPE</div>
+    <h1>Diagnóstico e Resolução do Fluxo de Autenticação OAuth Google</h1>
+    <p class="subtitle">Documentação dos erros encontrados durante a configuração da conexão entre o bot Operação Meet e as APIs do Google, com análise pedagógica de cada problema e as soluções aplicadas.</p>
+    <div class="meta">
+      <div class="meta-item"><strong>Projeto</strong>google_meet_hosts_bot</div>
+      <div class="meta-item"><strong>Data</strong>26 de outubro de 2026</div>
+      <div class="meta-item"><strong>Ambiente</strong>Desenvolvimento local (macOS)</div>
+      <div class="meta-item"><strong>Tecnologias</strong>FastAPI · google-auth-oauthlib · OAuth 2.0</div>
+    </div>
+  </div>
+
+  <!-- Índice -->
+  <div class="toc">
+    <h3>Conteúdo</h3>
+    <ol>
+      <li><span class="num">1.</span> O que é OAuth 2.0 e por que o bot precisa dele</li>
+      <li><span class="num">2.</span> Erro 1 — <code>redirect_uri_mismatch</code>: tipo de cliente errado</li>
+      <li><span class="num">3.</span> Erro 2 — Dashboard bloqueando as chamadas de API</li>
+      <li><span class="num">4.</span> Erro 3 — <code>invalid_grant: Missing code verifier</code> (PKCE)</li>
+      <li><span class="num">5.</span> Solução final e lições aprendidas</li>
+    </ol>
+  </div>
+
+  <!-- Seção 1 -->
+  <div class="section">
+    <div class="section-header">
+      <div class="section-num">1</div>
+      <div>
+        <h2>O que é OAuth 2.0 e por que o bot precisa dele</h2>
+        <div class="section-lead">Contexto antes dos erros</div>
+      </div>
+    </div>
+
+    <p>OAuth 2.0 é o protocolo padrão que permite que um aplicativo acesse recursos de outro serviço <em>em nome de um usuário</em>, sem que o usuário precise fornecer sua senha ao aplicativo. O Google usa OAuth 2.0 para proteger o acesso ao Calendar, Meet, Gmail e Drive.</p>
+
+    <p>O bot Operação Meet precisa de OAuth porque ele realiza ações como: listar eventos do calendário, configurar espaços do Meet e enviar e-mails de relatório. Essas operações só são autorizadas se a conta Google do responsável pelo bot tiver dado permissão explícita.</p>
+
+    <div class="block info">
+      <div class="block-title">Fluxo OAuth simplificado</div>
+      <p>O usuário clica em "Autorizar" → é redirecionado ao Google → aprova as permissões → o Google redireciona de volta ao bot com um <em>código de autorização</em> → o bot troca esse código por um <em>token de acesso</em> → o token é salvo em <code>token.json</code> para uso futuro.</p>
+    </div>
+
+    <p>O pré-requisito é ter um <strong>credentials.json</strong> gerado no Google Cloud Console, que identifica o aplicativo perante o Google. É nesse arquivo que mora boa parte dos problemas que encontramos.</p>
+
+    <div class="flow">
+      <div class="flow-step">
+        <div class="flow-box actor">Usuário clica<br/>"Autorizar"</div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-box server">Servidor gera<br/>URL de auth</div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-box google">Google pede<br/>consentimento</div>
+      </div>
+      <div class="flow-connector">↓</div>
+      <div class="flow-step">
+        <div class="flow-box actor">token.json<br/>salvo ✓</div>
+        <div class="flow-arrow">←</div>
+        <div class="flow-box server">Servidor troca<br/>código por token</div>
+        <div class="flow-arrow">←</div>
+        <div class="flow-box google">Google redireciona<br/>com código</div>
+      </div>
+    </div>
+  </div>
+
+  <hr/>
+
+  <!-- Seção 2 -->
+  <div class="section">
+    <div class="section-header">
+      <div class="section-num">2</div>
+      <div>
+        <h2>Erro 1 — <code>redirect_uri_mismatch</code></h2>
+        <div class="section-lead">Tipo de cliente OAuth incompatível com o fluxo web</div>
+      </div>
+    </div>
+
+    <div class="block error">
+      <div class="block-title">Mensagem de erro do Google</div>
+      <p>Erro 400: redirect_uri_mismatch — A solicitação desse app é inválida.</p>
+    </div>
+
+    <p><strong>O que aconteceu:</strong> O Google Cloud Console oferece diferentes tipos de cliente OAuth. O primeiro cliente criado foi do tipo <strong>"Aplicativo para computador" (Desktop app)</strong>. Esse tipo é projetado para apps que rodam nativamente no computador do usuário, usando um mecanismo de redirecionamento chamado <em>loopback</em> diferente do que um servidor web usa.</p>
+
+    <p>O dashboard do bot é uma aplicação web — quando o Google redireciona de volta após a autorização, ele chama uma URL como <code>http://localhost:8000/setup/callback</code>. Clientes do tipo Desktop não aceitam essa forma de redirect_uri, pois eles esperam URIs diferentes (como <code>urn:ietf:wg:oauth:2.0:oob</code> ou um loopback sem path definido).</p>
+
+    <table>
+      <thead>
+        <tr><th>Tipo de cliente</th><th>Para que serve</th><th>redirect_uri aceita</th><th>Compatível?</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Desktop app</strong></td>
+          <td>Apps nativos (Python script, app Mac/Windows)</td>
+          <td><code>urn:ietf:wg:oauth:2.0:oob</code> ou loopback simples</td>
+          <td class="badge-err">Não ✗</td>
+        </tr>
+        <tr>
+          <td><strong>Aplicativo da Web</strong></td>
+          <td>Servidores web, dashboards, APIs</td>
+          <td>URLs registradas explicitamente (ex: <code>http://localhost:8000/setup/callback</code>)</td>
+          <td class="badge-ok">Sim ✓</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <p><strong>O que foi tentado primeiro:</strong> Editar o cliente existente de Desktop para Web Application. Isso não funcionou porque o cliente ficou num estado inconsistente — o Google mantinha regras internas do tipo original mesmo após a edição.</p>
+
+    <div class="block warning">
+      <div class="block-title">Por que editar não foi suficiente</div>
+      <p>Quando um cliente OAuth é criado como Desktop app, o Google registra internamente regras de validação associadas a esse tipo. Editar o tipo pela interface não garante que todas essas regras sejam substituídas atomicamente. A inconsistência se manifestava como redirect_uri_mismatch mesmo com a URI corretamente registrada no painel.</p>
+    </div>
+
+    <p><strong>Solução definitiva:</strong> Excluir o cliente existente e criar um novo do zero como <strong>"Aplicativo da Web"</strong>, com <code>http://localhost:8000/setup/callback</code> adicionado em "URIs de redirecionamento autorizados" antes de baixar o JSON.</p>
+
+    <div class="block ok">
+      <div class="block-title">Resultado</div>
+      <p>Com o novo cliente Web Application criado corretamente, o Google passou a aceitar o redirect e redirecionou o usuário de volta ao bot com o código de autorização.</p>
+    </div>
+  </div>
+
+  <hr/>
+
+  <!-- Seção 3 -->
+  <div class="section">
+    <div class="section-header">
+      <div class="section-num">3</div>
+      <div>
+        <h2>Erro 2 — Dashboard bloqueando as chamadas</h2>
+        <div class="section-lead">Middleware de autenticação sem configuração</div>
+      </div>
+    </div>
+
+    <div class="block error">
+      <div class="block-title">Resposta da API</div>
+      <p>HTTP 401 — "Dashboard credentials are not configured"</p>
+    </div>
+
+    <p><strong>O que aconteceu:</strong> O dashboard possui um middleware de autenticação HTTP Basic que protege todas as rotas da API, incluindo <code>/setup/authorize</code>. Quando as variáveis de ambiente <code>DASHBOARD_USERNAME</code> e <code>DASHBOARD_PASSWORD</code> não estão configuradas, o middleware rejeita todas as requisições com 401.</p>
+
+    <p>O problema é silencioso: a página HTML do dashboard carrega normalmente (a rota <code>/</code> não tem proteção), mas todas as chamadas JavaScript — inclusive a navegação para <code>/setup/authorize</code> — falhavam com 401 sem mostrar mensagem de erro visível ao usuário.</p>
+
+    <pre><span class="comment"># trecho de dashboard.py</span>
+<span class="keyword">def</span> _verify_credentials(credentials):
+    configured_username = os.getenv(<span class="string">"DASHBOARD_USERNAME"</span>)
+    configured_password = os.getenv(<span class="string">"DASHBOARD_PASSWORD"</span>)
+    allow_anonymous = os.getenv(<span class="string">"DASHBOARD_ALLOW_ANONYMOUS"</span>, <span class="string">""</span>).lower() <span class="keyword">in</span> {<span class="string">"1"</span>, <span class="string">"true"</span>, <span class="string">"yes"</span>}
+
+    <span class="keyword">if not</span> configured_username <span class="keyword">or not</span> configured_password:
+        <span class="keyword">if</span> allow_anonymous:
+            <span class="keyword">return</span> credentials.username <span class="keyword">if</span> credentials <span class="keyword">else</span> <span class="string">"anonymous"</span>
+<span class="error-line">        raise HTTPException(status_code=401, detail=<span class="string">"Dashboard credentials are not configured"</span>)</span></pre>
+
+    <p><strong>Como foi descoberto:</strong> Ao rodar <code>curl http://localhost:8000/setup/debug</code> diretamente no terminal, a resposta retornou o JSON de erro de autenticação — o que revelou que o problema não era o redirect_uri em si, mas sim que o endpoint nunca chegava a ser executado.</p>
+
+    <p><strong>Solução para testes locais:</strong> Iniciar o servidor com a variável de ambiente que libera acesso anônimo:</p>
+
+    <pre>DASHBOARD_ALLOW_ANONYMOUS=true .venv/bin/uvicorn src.presentation.dashboard:app --reload --port 8000</pre>
+
+    <div class="block info">
+      <div class="block-title">Em produção</div>
+      <p>Em produção, configurar <code>DASHBOARD_USERNAME</code> e <code>DASHBOARD_PASSWORD</code> para proteger o acesso ao dashboard. O <code>DASHBOARD_ALLOW_ANONYMOUS=true</code> é apenas para desenvolvimento local onde não há risco de exposição pública.</p>
+    </div>
+  </div>
+
+  <hr/>
+
+  <!-- Seção 4 -->
+  <div class="section">
+    <div class="section-header">
+      <div class="section-num">4</div>
+      <div>
+        <h2>Erro 3 — <code>invalid_grant: Missing code verifier</code></h2>
+        <div class="section-lead">PKCE automático quebrando a troca do token</div>
+      </div>
+    </div>
+
+    <div class="block error">
+      <div class="block-title">Exceção no servidor</div>
+      <p>oauthlib.oauth2.rfc6749.errors.InvalidGrantError: (invalid_grant) Missing code verifier.</p>
+    </div>
+
+    <p>Este foi o erro mais sutil. Com os problemas anteriores resolvidos, o Google finalmente autorizou o acesso e redirecionou de volta ao bot com um código. Mas ao tentar trocar esse código por um token, o Google rejeitou com "Missing code verifier".</p>
+
+    <p><strong>O que é PKCE?</strong> PKCE (Proof Key for Code Exchange, pronuncia-se "pixy") é uma extensão de segurança do OAuth 2.0. Ela garante que apenas o aplicativo que iniciou o fluxo de autorização possa completá-lo, protegendo contra ataques de interceptação do código de autorização.</p>
+
+    <p>O funcionamento é em duas etapas:</p>
+
+    <div class="timeline">
+      <div class="timeline-item">
+        <div class="tl-label">Passo 1 — Autorização</div>
+        <p>O aplicativo gera um <strong>code_verifier</strong> aleatório e calcula seu hash SHA-256 (<strong>code_challenge</strong>). Envia o code_challenge ao Google junto com o pedido de autorização.</p>
+      </div>
+      <div class="timeline-item">
+        <div class="tl-label">Passo 2 — Troca do token</div>
+        <p>Quando vai trocar o código pelo token, o aplicativo precisa enviar o <strong>code_verifier original</strong>. O Google recalcula o hash e confere se bate com o code_challenge recebido antes. Se não bater (ou se estiver faltando), rejeita.</p>
+      </div>
+    </div>
+
+    <p><strong>Por que o bot gerava o PKCE mas não o usava na troca?</strong> Versões recentes da biblioteca <code>google-auth-oauthlib</code> adicionam PKCE automaticamente na chamada <code>flow.authorization_url()</code>. O problema estava na arquitetura do código: o objeto <code>flow</code> era criado no endpoint <code>/setup/authorize</code>, e um <em>novo</em> objeto <code>flow</code> era criado no endpoint <code>/setup/callback</code>. O code_verifier ficava preso no primeiro objeto e nunca chegava ao segundo.</p>
+
+    <pre><span class="comment"># PROBLEMA: dois objetos flow separados</span>
+
+<span class="comment"># Endpoint /setup/authorize — cria o flow e gera PKCE internamente</span>
+flow = Flow.from_client_secrets_file(credentials_path, scopes=SCOPES, ...)
+auth_url, state = flow.authorization_url(...)
+<span class="comment"># ↑ o flow agora tem o code_verifier internamente, mas só guardamos state</span>
+_oauth_state.update({<span class="string">"state"</span>: state})  <span class="comment"># code_verifier PERDIDO aqui</span>
+
+<span class="comment"># Endpoint /setup/callback — cria um NOVO flow do zero</span>
+<span class="error-line">flow = Flow.from_client_secrets_file(credentials_path, scopes=SCOPES, ...)  # sem code_verifier</span>
+<span class="error-line">flow.fetch_token(authorization_response=str(request.url))  # Google rejeita: "Missing code verifier"</span></pre>
+
+    <p><strong>Primeira tentativa de correção:</strong> Extrair o <code>code_verifier</code> do atributo privado <code>flow.oauth2session._code_verifier</code> e armazená-lo no state. Não funcionou porque esse atributo não existe com esse nome nessa versão da biblioteca — retornava <code>None</code> e o problema persistia.</p>
+
+    <pre><span class="comment"># Tentativa 1 — atributo não existe nessa versão</span>
+code_verifier = getattr(flow.oauth2session, <span class="string">"_code_verifier"</span>, None)
+<span class="error-line"># → retorna None, code_verifier nunca é passado ao Google</span></pre>
+
+    <p><strong>Solução definitiva:</strong> Em vez de tentar extrair o <code>code_verifier</code> de dentro do objeto, guardar o <strong>próprio objeto <code>flow</code></strong> no state entre os dois requests. Como o flow carrega o code_verifier internamente, ao reutilizá-lo no callback a troca do token funciona corretamente.</p>
+
+    <pre><span class="comment"># SOLUÇÃO: guardar o objeto flow inteiro</span>
+
+<span class="comment"># Endpoint /setup/authorize</span>
+flow = Flow.from_client_secrets_file(credentials_path, scopes=SCOPES, ...)
+auth_url, state = flow.authorization_url(...)
+<span class="ok-line">_oauth_state.update({<span class="string">"state"</span>: state, <span class="string">"flow"</span>: flow})  <span class="comment"># flow preservado em memória</span></span>
+
+<span class="comment"># Endpoint /setup/callback</span>
+<span class="ok-line">stored_flow = _oauth_state.get(<span class="string">"flow"</span>)  <span class="comment"># recupera o mesmo objeto</span></span>
+<span class="ok-line">stored_flow.fetch_token(authorization_response=str(request.url))  <span class="comment"># code_verifier já está lá</span></span>
+creds = stored_flow.credentials  <span class="comment"># token obtido com sucesso ✓</span></pre>
+
+    <div class="block ok">
+      <div class="block-title">Resultado</div>
+      <p>Com o mesmo objeto <code>flow</code> sendo reutilizado entre authorize e callback, o PKCE funciona corretamente. O token foi obtido, salvo em <code>token.json</code> e o dashboard passou a mostrar o status "Conectado".</p>
+    </div>
+  </div>
+
+  <hr/>
+
+  <!-- Seção 5 -->
+  <div class="section">
+    <div class="section-header">
+      <div class="section-num">5</div>
+      <div>
+        <h2>Solução final e lições aprendidas</h2>
+        <div class="section-lead">Resumo do que foi feito e o que levar para o futuro</div>
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr><th>#</th><th>Erro</th><th>Causa raiz</th><th>Solução</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>1</td>
+          <td><code>redirect_uri_mismatch</code></td>
+          <td>Cliente OAuth do tipo Desktop app, incompatível com fluxo web</td>
+          <td>Criar novo cliente do tipo <strong>Aplicativo da Web</strong> com a URI registrada</td>
+        </tr>
+        <tr>
+          <td>2</td>
+          <td>HTTP 401 silencioso</td>
+          <td>Middleware de auth bloqueando sem variáveis de ambiente configuradas</td>
+          <td>Iniciar servidor com <code>DASHBOARD_ALLOW_ANONYMOUS=true</code> para testes locais</td>
+        </tr>
+        <tr>
+          <td>3</td>
+          <td><code>invalid_grant: Missing code verifier</code></td>
+          <td>PKCE automático da biblioteca, code_verifier perdido entre dois objetos flow separados</td>
+          <td>Armazenar o objeto <code>flow</code> inteiro em memória e reutilizá-lo no callback</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <p><strong>Lição 1 — Tipo de cliente OAuth importa.</strong> Ao criar credenciais no Google Cloud Console, o tipo deve corresponder ao ambiente onde o app roda: Desktop app para scripts locais sem servidor, Aplicativo da Web para qualquer servidor HTTP com rotas de callback.</p>
+
+    <p><strong>Lição 2 — Erros silenciosos são os mais difíceis.</strong> O 401 do middleware não aparecia na interface porque a página HTML carregava normalmente. A ferramenta que revelou o problema foi o <code>curl</code> direto ao endpoint — uma boa prática ao depurar problemas de API.</p>
+
+    <p><strong>Lição 3 — Entender a biblioteca antes de presumir comportamento.</strong> O PKCE automático do <code>google-auth-oauthlib</code> é uma funcionalidade de segurança recente. Ao recriar o objeto <code>flow</code> no callback sem considerar esse estado interno, o fluxo quebrava. A solução correta é manter o estado da sessão OAuth entre requests — neste caso, guardando o objeto em memória.</p>
+
+    <div class="block ok">
+      <div class="block-title">Estado atual do sistema</div>
+      <p>A conexão OAuth está funcional. O dashboard mostra "Conectado" e o bot tem acesso ao Google Calendar, Meet, Gmail e Drive da conta autorizada. O <code>token.json</code> gerado tem validade longa e é renovado automaticamente pela biblioteca quando necessário.</p>
+    </div>
+  </div>
+
+  <!-- Rodapé -->
+  <div class="footer">
+    <span>V-Lab UFPE — Operação Meet Bot</span>
+    <span>Gerado em 26 de outubro de 2026</span>
+  </div>
+
+</div>
+</body>
+</html>

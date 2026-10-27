@@ -100,30 +100,46 @@ def resolver_nome_do_space_com_servico(meet_service, evento: dict) -> str:
 
 
 def configurar_space(meet_service, space_name: str):
-    """Configura o space do Meet com as três configurações necessárias:
-    - Acesso aberto: qualquer um com o link entra sem bater na porta
-    - Controle de presença: gera relatório automático de participantes
-    - Gravação automática: inicia gravação assim que a reunião começa
+    """Configura o space do Meet.
+
+    Tenta primeiro o conjunto completo (accessType + attendanceReport + recording).
+    Se o Workspace não tiver essas funcionalidades (ex: Education Basic), cai para
+    só accessType=OPEN, que é o mínimo necessário para o bot funcionar.
     """
-    body = {
-        "config": {
-            "accessType": "OPEN",
-            "attendanceReportGenerationType": "GENERATE_REPORT",
-            "artifactConfig": {
-                "recordingConfig": {
-                    "autoRecordingGeneration": "ON"
+    # Tentativa 1: configuração completa (Workspace Business/Education Plus)
+    try:
+        return meet_service.spaces().patch(
+            name=space_name,
+            updateMask=(
+                "config.accessType,"
+                "config.attendanceReportGenerationType,"
+                "config.artifactConfig.recordingConfig.autoRecordingGeneration"
+            ),
+            body={
+                "config": {
+                    "accessType": "OPEN",
+                    "attendanceReportGenerationType": "GENERATE_REPORT",
+                    "artifactConfig": {
+                        "recordingConfig": {"autoRecordingGeneration": "ON"}
+                    },
                 }
-            }
-        }
-    }
+            },
+        ).execute()
+    except Exception as e:
+        err = str(e)
+        # 403 ou campo inválido = edição do Workspace não suporta; tenta só accessType
+        if "403" not in err and "400" not in err and "Unknown name" not in err:
+            raise
+        logger.warning(
+            "Configuração completa indisponível para '%s' (%s). Aplicando só accessType.",
+            space_name, err,
+        )
+
+    # Tentativa 2: apenas accessType=OPEN (funciona em todas as edições)
     return meet_service.spaces().patch(
         name=space_name,
-        updateMask=(
-            "config.accessType,"
-            "config.attendanceReportGenerationType,"
-            "config.artifactConfig.recordingConfig.autoRecordingGeneration"
-        ),
-        body=body,
+        updateMask="config.accessType",
+        body={"config": {"accessType": "OPEN"}},
     ).execute()
 
 
@@ -135,10 +151,9 @@ def listar_membros(meet_service, space_name: str):
 def adicionar_coorganizador(meet_service, space_name: str, email: str):
     """Adiciona um convidado como membro do espaco ja com o papel COHOST.
 
-    Retorna (sucesso, motivo). Em vez de inferir sucesso pela presenca de
-    um "card flutuante" na tela (como na v1), aqui o proprio retorno HTTP
-    da API diz claramente se funcionou ou nao, o que e muito melhor para
-    logs e para decidir quando disparar o e-mail de aviso.
+    Corpo segue o schema Member da Meet API v2:
+      { "user": { "email": "..." }, "role": "COHOST" }
+    Ref: developers.google.com/workspace/meet/api/reference/rest/v2/spaces.members/create
     """
     try:
         meet_service.spaces().members().create(

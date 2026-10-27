@@ -1,3 +1,4 @@
+import pytest
 from unittest.mock import MagicMock, patch
 from src.shared.scheduler import iniciar_agendador
 
@@ -9,7 +10,10 @@ def test_scheduler_executa_ciclo_inicial_e_agenda_jobs():
     with patch("src.shared.scheduler.BlockingScheduler", return_value=scheduler_mock):
         scheduler_mock.start.side_effect = KeyboardInterrupt
         try:
-            iniciar_agendador(["07:00", "18:00"], job_fn, timezone="America/Recife")
+            iniciar_agendador(
+                [(["07:00", "18:00"], job_fn, "principal")],
+                timezone="America/Recife",
+            )
         except KeyboardInterrupt:
             pass
 
@@ -18,6 +22,5 @@ def test_scheduler_executa_ciclo_inicial_e_agenda_jobs():
 
 
 def test_scheduler_horario_invalido_levanta_erro():
-    import pytest
     with pytest.raises(ValueError):
-        iniciar_agendador(["25:00"], lambda: None)
+        iniciar_agendador([(["25:00"], lambda: None, "teste")])
