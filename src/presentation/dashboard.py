@@ -3,14 +3,15 @@ import os
 import secrets
 import threading
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import BackgroundTasks, Depends, FastAPI, File, HTTPException, Query, Request, UploadFile, status
-from fastapi.responses import FileResponse, RedirectResponse
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile, status
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from starlette.middleware.sessions import SessionMiddleware
 
 _HERE = Path(__file__).parent
 _STATIC_DIR = str(_HERE / "static")
@@ -28,31 +29,213 @@ from src.presentation.api.schemas import (
 )
 from src.infrastructure.persistence.settings_repository import SettingsStore
 
-security = HTTPBasic(auto_error=False)
+_templates = Jinja2Templates(directory=_TEMPLATE_DIR)
+
+# ── Brute force protection ─────────────────────────────────────────────────────
+_MAX_ATTEMPTS   = 5
+_LOCKOUT_MINUTES = 15
+_login_attempts: dict = {}  # ip -> {"count": int, "locked_until": datetime | None}
+_attempts_lock  = threading.Lock()
 
 
-def _verify_credentials(credentials: Optional[HTTPBasicCredentials] = Depends(security)):
-    configured_username = os.getenv("DASHBOARD_USERNAME")
-    configured_password = os.getenv("DASHBOARD_PASSWORD")
-    allow_anonymous = os.getenv("DASHBOARD_ALLOW_ANONYMOUS", "").lower() in {"1", "true", "yes"}
+def _get_attempt_state(ip: str) -> dict:
+    with _attempts_lock:
+        return _login_attempts.get(ip, {"count": 0, "locked_until": None})
 
-    if not configured_username or not configured_password:
-        if allow_anonymous:
-            return credentials.username if credentials else "anonymous"
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Dashboard credentials are not configured",
+
+def _is_locked(ip: str) -> tuple[bool, int]:
+    state = _get_attempt_state(ip)
+    locked_until = state.get("locked_until")
+    if locked_until and datetime.now(timezone.utc) < locked_until:
+        remaining = int((locked_until - datetime.now(timezone.utc)).total_seconds() / 60) + 1
+        return True, remaining
+    return False, 0
+
+
+def _record_failed(ip: str) -> None:
+    with _attempts_lock:
+        state = _login_attempts.get(ip, {"count": 0, "locked_until": None})
+        count = state["count"] + 1
+        locked_until = (
+            datetime.now(timezone.utc) + timedelta(minutes=_LOCKOUT_MINUTES)
+            if count >= _MAX_ATTEMPTS else None
         )
+        _login_attempts[ip] = {"count": count, "locked_until": locked_until}
 
-    if credentials is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unauthorized")
 
-    if not (
-        secrets.compare_digest(credentials.username, configured_username)
-        and secrets.compare_digest(credentials.password, configured_password)
-    ):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unauthorized")
-    return credentials.username
+def _clear_attempts(ip: str) -> None:
+    with _attempts_lock:
+        _login_attempts.pop(ip, None)
+
+
+# ── OTP (código de 6 dígitos) ─────────────────────────────────────────────────
+
+_otp_store: dict = {}   # email -> {"code": str, "expires_at": datetime, "attempts": int}
+_otp_rate:  dict = {}   # email -> [datetime, ...]
+_otp_lock = threading.Lock()
+
+_OTP_EXPIRY_MINUTES  = 10
+_OTP_MAX_ATTEMPTS    = 5
+_OTP_MAX_PER_WINDOW  = 3
+_OTP_WINDOW_MINUTES  = 10
+
+
+def _otp_mode() -> bool:
+    return bool(os.getenv("DASHBOARD_ALLOWED_EMAILS", "").strip())
+
+
+def _email_autorizado(email: str) -> bool:
+    allowed = [e.strip().lower() for e in os.getenv("DASHBOARD_ALLOWED_EMAILS", "").split(",") if e.strip()]
+    return email.strip().lower() in allowed
+
+
+def _email_mascara(email: str) -> str:
+    partes = email.split("@")
+    local = partes[0]
+    dominio = partes[1] if len(partes) > 1 else ""
+    visivel = local[:2] if len(local) > 2 else local[0]
+    return f"{visivel}{'*' * (len(local) - len(visivel))}@{dominio}"
+
+
+def _gerar_otp(email: str) -> Optional[str]:
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(minutes=_OTP_WINDOW_MINUTES)
+    with _otp_lock:
+        recentes = [t for t in _otp_rate.get(email, []) if t > cutoff]
+        if len(recentes) >= _OTP_MAX_PER_WINDOW:
+            return None
+        code = f"{secrets.randbelow(1000000):06d}"
+        _otp_store[email] = {"code": code, "expires_at": now + timedelta(minutes=_OTP_EXPIRY_MINUTES), "attempts": 0}
+        _otp_rate[email] = recentes + [now]
+        return code
+
+
+def _verificar_otp(email: str, code: str) -> bool:
+    now = datetime.now(timezone.utc)
+    with _otp_lock:
+        data = _otp_store.get(email)
+        if not data:
+            return False
+        if now > data["expires_at"]:
+            del _otp_store[email]
+            return False
+        data["attempts"] += 1
+        if data["attempts"] > _OTP_MAX_ATTEMPTS:
+            del _otp_store[email]
+            return False
+        if secrets.compare_digest(data["code"], code.strip()):
+            del _otp_store[email]
+            return True
+        return False
+
+
+def _logo_b64() -> str:
+    try:
+        import base64 as _b64
+        logo_path = Path(__file__).parent / "static" / "assets" / "vlab-logo.jpg"
+        return _b64.b64encode(logo_path.read_bytes()).decode()
+    except Exception:
+        return ""
+
+
+def _enviar_otp(email: str, code: str, credentials_path: str, token_path: str) -> bool:
+    try:
+        from src.infrastructure.google.auth import construir_servicos
+        from src.infrastructure.google.gmail_gateway import _montar_mensagem_html
+        _, _, gmail_svc, _ = construir_servicos(credentials_path, token_path)
+        assunto = f"{code} é o seu código de acesso ao Bot V-Lab"
+        digitos = " ".join(code)
+        logo = _logo_b64()
+        logo_tag = f'<img src="data:image/jpeg;base64,{logo}" alt="V-Lab UFPE" width="130" style="display:block;margin:0 auto;border-radius:12px;" />' if logo else '<span style="font-size:22px;font-weight:700;color:#10201c;">Bot V-Lab</span>'
+        html = f"""<!DOCTYPE html>
+<html lang="pt-BR">
+<head><meta charset="UTF-8"/></head>
+<body style="margin:0;padding:0;background:#f4f4f4;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f4;padding:40px 0;">
+    <tr><td align="center">
+      <table width="520" cellpadding="0" cellspacing="0" style="background:#ffffff;border-radius:12px;overflow:hidden;">
+
+        <!-- Header -->
+        <tr>
+          <td style="background:#ffffff;padding:28px 40px;text-align:center;border-bottom:1px solid #e2e8f0;">
+            {logo_tag}
+          </td>
+        </tr>
+
+        <!-- Corpo -->
+        <tr>
+          <td style="padding:40px 40px 24px;">
+            <h1 style="font-size:24px;font-weight:600;color:#10201c;margin:0 0 12px;">Olá</h1>
+            <p style="font-size:15px;color:#475569;line-height:1.6;margin:0 0 28px;">
+              Use o código abaixo para acessar o dashboard do Bot V-Lab.
+            </p>
+
+            <!-- Código -->
+            <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:28px;text-align:center;margin-bottom:28px;">
+              <span style="font-size:42px;font-weight:700;letter-spacing:0.25em;color:#10201c;font-variant-numeric:tabular-nums;">{digitos}</span>
+              <p style="font-size:13px;color:#6b7280;margin:12px 0 0;">
+                Válido por <strong>{_OTP_EXPIRY_MINUTES} minutos</strong>
+              </p>
+            </div>
+
+            <!-- Avisos de segurança -->
+            <table width="100%" cellpadding="0" cellspacing="0">
+              <tr>
+                <td style="padding:0 0 14px;">
+                  <p style="font-size:13px;font-weight:600;color:#1e293b;margin:0 0 4px;">Este código é de uso único</p>
+                  <p style="font-size:13px;color:#6b7280;margin:0;line-height:1.5;">Ele expira após ser usado ou após {_OTP_EXPIRY_MINUTES} minutos.</p>
+                </td>
+              </tr>
+              <tr>
+                <td style="padding:0 0 14px;">
+                  <p style="font-size:13px;font-weight:600;color:#1e293b;margin:0 0 4px;">Não compartilhe este código</p>
+                  <p style="font-size:13px;color:#6b7280;margin:0;line-height:1.5;">Se você não solicitou esse código, ignore este e-mail.</p>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+
+        <!-- Footer -->
+        <tr>
+          <td style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:20px 40px;text-align:center;">
+            <p style="font-size:12px;color:#94a3b8;margin:0;">Bot V-Lab · V-Lab UFPE</p>
+          </td>
+        </tr>
+
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>"""
+        texto = f"Seu código de acesso ao Bot V-Lab: {code}\n\nVálido por {_OTP_EXPIRY_MINUTES} minutos. Não compartilhe.\n\nBot V-Lab · V-Lab UFPE"
+        payload = _montar_mensagem_html(email, assunto, html, texto)
+        gmail_svc.users().messages().send(userId="me", body=payload).execute()
+        return True
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).error("Erro ao enviar OTP para %s: %s", email, e)
+        return False
+
+
+# ── Auth helpers ───────────────────────────────────────────────────────────────
+
+def _auth_configured() -> bool:
+    return _otp_mode() or bool(os.getenv("DASHBOARD_USERNAME") and os.getenv("DASHBOARD_PASSWORD"))
+
+
+def _allow_anonymous() -> bool:
+    return os.getenv("DASHBOARD_ALLOW_ANONYMOUS", "").lower() in {"1", "true", "yes"}
+
+
+def _verify_session(request: Request):
+    if not _auth_configured():
+        if _allow_anonymous():
+            return "anonymous"
+        raise HTTPException(status_code=403, detail="Dashboard não configurado.")
+    if not request.session.get("authenticated"):
+        raise HTTPException(status_code=401, detail="Não autenticado.")
+    return request.session.get("username", "user")
 
 
 def _get_or_404(store: IncidentStore, incident_id: str) -> dict:
@@ -77,6 +260,14 @@ _bg_scheduler = None
 _scheduler_lock = threading.Lock()
 
 
+def _parse_horarios(raw) -> list:
+    if not raw:
+        return []
+    if isinstance(raw, list):
+        return [h.strip() for h in raw if h.strip()]
+    return [h.strip() for h in str(raw).split(",") if h.strip()]
+
+
 def _reiniciar_scheduler(base_config, settings):
     global _bg_scheduler
     from src.shared.scheduler import iniciar_agendador_background
@@ -87,16 +278,26 @@ def _reiniciar_scheduler(base_config, settings):
             except Exception:
                 pass
             _bg_scheduler = None
-        horarios_raw = settings.get("schedule") or base_config.schedule
-        if not horarios_raw:
-            return
-        horarios = [h.strip() for h in horarios_raw if h.strip()] if isinstance(horarios_raw, list) else [h.strip() for h in str(horarios_raw).split(",") if h.strip()]
-        if not horarios:
-            return
         timezone = settings.get("timezone") or base_config.timezone
-        try:
+        jobs = []
+        horarios = _parse_horarios(settings.get("schedule") or base_config.schedule)
+        if horarios:
             executar = _construir_executar(base_config, settings)
-            _bg_scheduler = iniciar_agendador_background([(horarios, executar, "principal")], timezone=timezone)
+            jobs.append((horarios, executar, "principal"))
+        horarios_rec = _parse_horarios(settings.get("recording_schedule") or base_config.recording_schedule)
+        if horarios_rec:
+            from src.shared.config import apply_db_settings
+            from src.infrastructure.google.auth import construir_servicos
+            from src.application.recording_service import rodar_gravacoes
+            config = apply_db_settings(base_config, settings)
+            _, _, gmail_svc, drive_svc = construir_servicos(config.credentials_path, config.token_path)
+            def executar_gravacoes():
+                rodar_gravacoes(drive_svc, gmail_svc, apply_db_settings(base_config, settings))
+            jobs.append((horarios_rec, executar_gravacoes, "gravacoes"))
+        if not jobs:
+            return
+        try:
+            _bg_scheduler = iniciar_agendador_background(jobs, timezone=timezone)
         except Exception as e:
             import logging
             logging.getLogger(__name__).error("Erro ao iniciar agendador: %s", e)
@@ -123,16 +324,107 @@ def create_app(
                 pass
 
     app = FastAPI(title="Meet Operations Dashboard", lifespan=lifespan)
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=os.getenv("SESSION_SECRET", secrets.token_hex(32)),
+        session_cookie="vlab_session",
+        max_age=86400,  # 24h
+        same_site="strict",
+        https_only=os.getenv("RENDER", "") != "",  # Secure só em produção
+    )
     incident_store = store or IncidentStore(_db)
     _settings = settings_store or SettingsStore(_db)
     app.mount("/static", StaticFiles(directory=_STATIC_DIR), name="static")
 
+    # ── Login / Logout ────────────────────────────────────────────────────
+
+    def _login_ctx(**kwargs):
+        return {"mode": "otp" if _otp_mode() else "password", **kwargs}
+
+    @app.get("/login", response_class=HTMLResponse)
+    def login_page(request: Request, sent: str = "", expired: str = "", email: str = ""):
+        if not _auth_configured() and _allow_anonymous():
+            return RedirectResponse("/", status_code=302)
+        if request.session.get("authenticated"):
+            return RedirectResponse("/", status_code=302)
+        return _templates.TemplateResponse(request, "login.html", _login_ctx(
+            sent=bool(sent), expired=bool(expired),
+            email=email, mascara=_email_mascara(email) if email else "",
+            error=False, lockout=False, lockout_minutes=0,
+        ))
+
+    @app.post("/login")
+    async def login_submit(request: Request, email: str = Form(default=""), username: str = Form(default=""), password: str = Form(default="")):
+        ip = request.client.host if request.client else "unknown"
+
+        # ── Modo OTP ─────────────────────────────────────────────────────
+        if _otp_mode():
+            email_lower = email.strip().lower()
+            code = _gerar_otp(email_lower)
+            if code and _email_autorizado(email_lower):
+                _enviar_otp(email_lower, code, _base_config.credentials_path, _base_config.token_path)
+            from urllib.parse import quote
+            return RedirectResponse(f"/login?sent=1&email={quote(email_lower)}", status_code=303)
+
+        # ── Modo usuário/senha ───────────────────────────────────────────
+        locked, remaining = _is_locked(ip)
+        if locked:
+            return _templates.TemplateResponse(request, "login.html", _login_ctx(error=False, lockout=True, lockout_minutes=remaining), status_code=429)
+
+        cfg_user = os.getenv("DASHBOARD_USERNAME", "")
+        cfg_pass = os.getenv("DASHBOARD_PASSWORD", "")
+        ok = (cfg_user and cfg_pass
+              and secrets.compare_digest(username, cfg_user)
+              and secrets.compare_digest(password, cfg_pass))
+
+        if ok:
+            _clear_attempts(ip)
+            request.session["authenticated"] = True
+            request.session["username"] = username
+            return RedirectResponse("/", status_code=302)
+
+        _record_failed(ip)
+        locked, remaining = _is_locked(ip)
+        return _templates.TemplateResponse(request, "login.html", _login_ctx(
+            error=not locked, lockout=locked, lockout_minutes=remaining,
+            sent=False, expired=False, email="", mascara="",
+        ), status_code=401)
+
+    @app.post("/login/verify-code")
+    async def login_verify_code(request: Request, email: str = Form(...), code: str = Form(...)):
+        if _verificar_otp(email, code):
+            request.session["authenticated"] = True
+            request.session["username"] = email
+            return RedirectResponse("/", status_code=303)
+        from urllib.parse import quote
+        return _templates.TemplateResponse(request, "login.html", _login_ctx(
+            sent=True, expired=False,
+            email=email, mascara=_email_mascara(email),
+            error=True, lockout=False, lockout_minutes=0,
+        ), status_code=401)
+
+    @app.get("/logout")
+    def logout(request: Request):
+        request.session.clear()
+        return RedirectResponse("/login", status_code=302)
+
+    def _auth(request: Request):
+        if not _auth_configured():
+            if _allow_anonymous():
+                return "anonymous"
+            raise HTTPException(status_code=403, detail="Dashboard não configurado.")
+        if not request.session.get("authenticated"):
+            raise HTTPException(status_code=401, detail="Não autenticado.")
+        return request.session.get("username", "user")
+
     @app.get("/")
-    def index(request: Request, _: str = Depends(_verify_credentials)):
+    def index(request: Request):
+        if _auth_configured() and not request.session.get("authenticated"):
+            return RedirectResponse("/login", status_code=302)
         return FileResponse(_TEMPLATE_DIR + "/index.html")
 
     @app.get("/health")
-    def health(_: str = Depends(_verify_credentials)):
+    def health():
         return {"status": "ok"}
 
     # ── Incidentes ────────────────────────────────────────────────────────
@@ -144,7 +436,7 @@ def create_app(
         event_id: Optional[str] = Query(default=None),
         tag: Optional[str] = Query(default=None),
         include_resolved: bool = Query(default=True),
-        _: str = Depends(_verify_credentials),
+        _: str = Depends(_auth),
     ):
         rows = incident_store.list_incidents(
             include_resolved=include_resolved,
@@ -156,18 +448,18 @@ def create_app(
         return [IncidentResponse.from_dict(r) for r in rows]
 
     @app.get("/incidents/open", response_model=List[IncidentResponse])
-    def list_open_incidents(_: str = Depends(_verify_credentials)):
+    def list_open_incidents(_: str = Depends(_auth)):
         return [IncidentResponse.from_dict(r) for r in incident_store.list_open_incidents()]
 
     @app.get("/incidents/{incident_id}", response_model=IncidentResponse)
-    def get_incident(incident_id: str, _: str = Depends(_verify_credentials)):
+    def get_incident(incident_id: str, _: str = Depends(_auth)):
         return IncidentResponse.from_dict(_get_or_404(incident_store, incident_id))
 
     @app.post("/incidents/{incident_id}/reprocess", response_model=IncidentResponse)
     def reprocess_incident(
         incident_id: str,
         background_tasks: BackgroundTasks,
-        _: str = Depends(_verify_credentials),
+        _: str = Depends(_auth),
     ):
         _get_or_404(incident_store, incident_id)
         updated = incident_store.request_manual_reprocess(incident_id)
@@ -186,20 +478,20 @@ def create_app(
         return IncidentResponse.from_dict(updated)
 
     @app.delete("/incidents/{incident_id}")
-    def delete_incident(incident_id: str, _: str = Depends(_verify_credentials)):
+    def delete_incident(incident_id: str, _: str = Depends(_auth)):
         _get_or_404(incident_store, incident_id)
         incident_store.delete_incident(incident_id)
         return {"deleted": incident_id}
 
     @app.post("/incidents/{incident_id}/reopen")
-    def reopen_incident(incident_id: str, _: str = Depends(_verify_credentials)):
+    def reopen_incident(incident_id: str, _: str = Depends(_auth)):
         _get_or_404(incident_store, incident_id)
         updated = incident_store.reopen_incident(incident_id)
         return {"id": updated["id"], "status": updated["status"]}
 
     @app.post("/incidents/{incident_id}/resolve")
     @app.post("/incidents/{incident_id}/close")
-    def resolve_incident(incident_id: str, _: str = Depends(_verify_credentials)):
+    def resolve_incident(incident_id: str, _: str = Depends(_auth)):
         _get_or_404(incident_store, incident_id)
         updated = incident_store.resolve_incident(incident_id)
         return {
@@ -213,7 +505,7 @@ def create_app(
     def add_tags(
         incident_id: str,
         body: TagsRequest,
-        _: str = Depends(_verify_credentials),
+        _: str = Depends(_auth),
     ):
         _get_or_404(incident_store, incident_id)
         updated = incident_store.add_tags(incident_id, body.tags)
@@ -224,7 +516,7 @@ def create_app(
     @app.get("/reprocess-jobs", response_model=List[ReprocessJobResponse])
     def list_reprocess_jobs(
         job_status: Optional[str] = Query(default=None, alias="status"),
-        _: str = Depends(_verify_credentials),
+        _: str = Depends(_auth),
     ):
         return incident_store.list_reprocess_jobs(status=job_status)
 
@@ -234,7 +526,7 @@ def create_app(
     _bot_lock = threading.Lock()
 
     @app.post("/run")
-    def rodar_agora(_: str = Depends(_verify_credentials)):
+    def rodar_agora(_: str = Depends(_auth)):
         if not _bot_lock.acquire(blocking=False):
             raise HTTPException(status_code=409, detail="Bot já está rodando.")
 
@@ -265,23 +557,23 @@ def create_app(
         return {"status": "started"}
 
     @app.get("/run/status")
-    def status_bot(_: str = Depends(_verify_credentials)):
+    def status_bot(_: str = Depends(_auth)):
         return _bot_state
 
     # ── Stats ─────────────────────────────────────────────────────────────
 
     @app.get("/stats")
-    def get_stats(_: str = Depends(_verify_credentials)):
+    def get_stats(_: str = Depends(_auth)):
         return incident_store.get_stats()
 
     # ── Configurações ──────────────────────────────────────────────────────
 
     @app.get("/config", response_model=SettingsResponse)
-    def get_config(_: str = Depends(_verify_credentials)):
+    def get_config(_: str = Depends(_auth)):
         return _settings.get_all()
 
     @app.post("/config", response_model=SettingsResponse)
-    def save_config(body: SettingsRequest, _: str = Depends(_verify_credentials)):
+    def save_config(body: SettingsRequest, _: str = Depends(_auth)):
         saved = _settings.set_all(body.model_dump())
         _reiniciar_scheduler(_base_config, saved)
         return saved
@@ -291,14 +583,14 @@ def create_app(
     _oauth_state: dict = {}
 
     @app.get("/setup/status")
-    def setup_status(_: str = Depends(_verify_credentials)):
+    def setup_status(_: str = Depends(_auth)):
         return {
             "credentials": os.path.exists(_base_config.credentials_path),
             "token": os.path.exists(_base_config.token_path),
         }
 
     @app.get("/setup/account")
-    def setup_account(_: str = Depends(_verify_credentials)):
+    def setup_account(_: str = Depends(_auth)):
         if not os.path.exists(_base_config.token_path):
             return {"email": None}
         try:
@@ -312,7 +604,7 @@ def create_app(
     @app.post("/setup/credentials")
     async def upload_credentials(
         file: UploadFile = File(...),
-        _: str = Depends(_verify_credentials),
+        _: str = Depends(_auth),
     ):
         content = await file.read()
         try:
@@ -328,7 +620,7 @@ def create_app(
         return {"ok": True}
 
     @app.get("/setup/debug")
-    def setup_debug(_: str = Depends(_verify_credentials)):
+    def setup_debug(_: str = Depends(_auth)):
         import json as _json
         from google_auth_oauthlib.flow import Flow as _Flow
         if not os.path.exists(_base_config.credentials_path):
@@ -337,7 +629,7 @@ def create_app(
             creds_data = _json.load(f)
         client_conf = creds_data.get("web", creds_data.get("installed", {}))
         redirect_uri = client_conf.get("redirect_uris", [""])[0]
-        os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = "1"
+        if not os.getenv("RENDER"): os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = "1"
         flow = _Flow.from_client_secrets_file(
             _base_config.credentials_path,
             scopes=SCOPES,
@@ -357,12 +649,12 @@ def create_app(
         }
 
     @app.get("/setup/authorize")
-    def setup_authorize(request: Request, _: str = Depends(_verify_credentials)):
+    def setup_authorize(request: Request, _: str = Depends(_auth)):
         import json as _json
         from google_auth_oauthlib.flow import Flow
         if not os.path.exists(_base_config.credentials_path):
             raise HTTPException(status_code=400, detail="credentials.json não encontrado.")
-        os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = "1"
+        if not os.getenv("RENDER"): os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = "1"
         with open(_base_config.credentials_path) as f:
             creds_data = _json.load(f)
         client_conf = creds_data.get("web", creds_data.get("installed", {}))
@@ -392,7 +684,7 @@ def create_app(
         stored_flow = _oauth_state.get("flow")
         if not stored_state or state != stored_state or stored_flow is None:
             raise HTTPException(status_code=400, detail="Estado OAuth inválido ou sessão expirada.")
-        os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = "1"
+        if not os.getenv("RENDER"): os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = "1"
         stored_flow.fetch_token(authorization_response=str(request.url))
         creds = stored_flow.credentials
         token_path = _base_config.token_path

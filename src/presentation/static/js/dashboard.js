@@ -42,7 +42,8 @@ const SVG = {
 
 /* ── Config fields map (item 3: DRY — fetchConfig e submit driven pelo mesmo array) ── */
 const CONFIG_FIELDS = [
-  { id: 'cfg-schedule',     key: 'schedule',                get: c => (c.schedule || []).join(', '),   set: v => v ? v.split(',').map(s => s.trim()).filter(Boolean) : [] },
+  { id: 'cfg-schedule',           key: 'schedule',           get: c => (c.schedule || []).join(', '),           set: v => v ? v.split(',').map(s => s.trim()).filter(Boolean) : [] },
+  { id: 'cfg-recording-schedule', key: 'recording_schedule', get: c => (c.recording_schedule || []).join(', '), set: v => v ? v.split(',').map(s => s.trim()).filter(Boolean) : [] },
   { id: 'cfg-timezone',     key: 'timezone',                get: c => c.timezone || '',                set: v => v.trim() || 'America/Recife' },
   { id: 'cfg-days-ahead',   key: 'days_ahead',              get: c => c.days_ahead ?? 1,               set: v => parseInt(v, 10) || 1 },
   { id: 'cfg-days-behind',  key: 'days_behind',             get: c => c.days_behind ?? 0,              set: v => parseInt(v, 10) || 0 },
@@ -569,7 +570,18 @@ const showDetail = item => {
   if (item.type === TYPE.COHOST) {
     const tip = document.createElement('div');
     tip.className = 'detail-tip';
-    tip.innerHTML = `<strong>Como resolver:</strong> peça ao organizador do encontro que substitua o e-mail <em>${textOrDash(item.user_email)}</em> por um e-mail Gmail ou Google Workspace no evento do Google Calendar. Após a troca, clique em <strong>Reprocessar</strong>.`;
+    const strong1 = document.createElement('strong');
+    strong1.textContent = 'Como resolver:';
+    const em = document.createElement('em');
+    em.textContent = textOrDash(item.user_email);
+    const strong2 = document.createElement('strong');
+    strong2.textContent = 'Reprocessar';
+    tip.appendChild(strong1);
+    tip.appendChild(document.createTextNode(' peça ao organizador do encontro que substitua o e-mail '));
+    tip.appendChild(em);
+    tip.appendChild(document.createTextNode(' por um e-mail Gmail ou Google Workspace no evento do Google Calendar. Após a troca, clique em '));
+    tip.appendChild(strong2);
+    tip.appendChild(document.createTextNode('.'));
     detailBody.appendChild(tip);
   }
 };

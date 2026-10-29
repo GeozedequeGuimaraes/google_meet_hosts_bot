@@ -57,7 +57,7 @@ input:focus-visible {
   box-shadow: var(--shadow);
 }
 
-.sidebar { background: var(--side); padding: 28px 0; }
+.sidebar { background: var(--side); padding: 28px 0; display: flex; flex-direction: column; }
 
 .main { padding: 26px 28px 28px; min-width: 0; }
 

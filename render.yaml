@@ -7,11 +7,16 @@ services:
     startCommand: uvicorn src.presentation.dashboard:app --host 0.0.0.0 --port $PORT
 
     envVars:
-      # ── Acesso ao dashboard ────────────────────────────────────────────
-      # Deixe DASHBOARD_ALLOW_ANONYMOUS como "true" para acesso sem senha,
-      # ou defina USERNAME + PASSWORD para proteger com login básico.
-      - key: DASHBOARD_ALLOW_ANONYMOUS
-        value: "true"
+      # ── Autenticação do dashboard ──────────────────────────────────────
+      # Obrigatório: defina os e-mails autorizados (separados por vírgula)
+      # para usar o login por código OTP enviado por e-mail.
+      - key: DASHBOARD_ALLOWED_EMAILS
+        sync: false
+
+      # Obrigatório: chave secreta para assinar os cookies de sessão.
+      # Gerar com: python3 -c "import secrets; print(secrets.token_hex(32))"
+      - key: SESSION_SECRET
+        sync: false
 
       # ── Banco de dados ─────────────────────────────────────────────────
       - key: INCIDENTS_DB

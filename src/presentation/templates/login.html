@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Entrar · Bot V-Lab</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      display: grid;
+      grid-template-columns: 0.95fr 1.05fr;
+      height: 100vh;
+      overflow: hidden;
+      background: #f6faf7;
+    }
+
+    .left {
+      position: relative;
+      overflow: hidden;
+      background: #10201c;
+      height: 100vh;
+    }
+    .left-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: 52% 58%;
+    }
+    .left-overlay {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(to top, rgba(8,47,36,0.95) 0%, rgba(15,62,49,0.55) 45%, rgba(15,62,49,0.15) 100%);
+    }
+    .left-content {
+      position: absolute;
+      bottom: 64px;
+      left: 40px;
+      right: 40px;
+      color: #fff;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 32px;
+      font-weight: 600;
+      font-size: 15px;
+    }
+    .brand-icon {
+      width: 36px; height: 36px;
+      background: #fff;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 13px;
+      color: #247758;
+    }
+    .left-eyebrow {
+      border-left: 2px solid rgba(255,255,255,0.7);
+      padding-left: 16px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #d1fae5;
+      margin-bottom: 16px;
+    }
+    .left-heading {
+      font-size: 36px;
+      font-weight: 600;
+      line-height: 1.2;
+      letter-spacing: -0.5px;
+      max-width: 400px;
+      margin-bottom: 20px;
+    }
+    .left-sub {
+      font-size: 14px;
+      line-height: 1.65;
+      color: rgba(236,253,245,0.85);
+      max-width: 380px;
+    }
+
+    .right {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow-y: auto;
+      padding: 40px;
+      height: 100vh;
+    }
+    .form-wrap {
+      width: 100%;
+      max-width: 420px;
+      border-top: 1px solid #cbe9d9;
+      border-bottom: 1px solid #cbe9d9;
+      padding: 32px 0;
+    }
+    .form-label-top {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: #247758;
+      margin-bottom: 16px;
+    }
+    .form-title {
+      font-size: 36px;
+      font-weight: 600;
+      color: #10201c;
+      letter-spacing: -0.8px;
+      margin-bottom: 16px;
+      line-height: 1.15;
+    }
+    .form-subtitle {
+      font-size: 14px;
+      color: #475569;
+      margin-bottom: 20px;
+      line-height: 1.6;
+    }
+    .field { margin-bottom: 16px; }
+    .field label {
+      display: block;
+      font-size: 13px;
+      font-weight: 500;
+      color: #1e293b;
+      margin-bottom: 6px;
+    }
+    .field input {
+      width: 100%;
+      padding: 10px 14px;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 8px;
+      font-size: 14px;
+      color: #10201c;
+      background: #fff;
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .field input:focus {
+      border-color: #247758;
+      box-shadow: 0 0 0 3px rgba(36,119,88,0.1);
+    }
+
+    /* Campo OTP grande */
+    .otp-input {
+      width: 100%;
+      padding: 14px;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 8px;
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: 0.3em;
+      text-align: center;
+      color: #10201c;
+      background: #fff;
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .otp-input:focus {
+      border-color: #247758;
+      box-shadow: 0 0 0 3px rgba(36,119,88,0.1);
+    }
+
+    .password-wrap { position: relative; }
+    .password-wrap input { padding-right: 44px; }
+    .toggle-pw {
+      position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
+      background: none; border: none; cursor: pointer; color: #94a3b8; padding: 4px;
+      display: flex; align-items: center;
+    }
+    .toggle-pw:hover { color: #64748b; }
+
+    .alert {
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-size: 13px;
+      margin-bottom: 16px;
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      line-height: 1.5;
+    }
+    .alert-error   { background:#fef2f2; border:1px solid #fecaca; color:#b91c1c; }
+    .alert-warn    { background:#fffbeb; border:1px solid #fde68a; color:#92400e; }
+    .alert-success { background:#f0fdf4; border:1px solid #bbf7d0; color:#166534; }
+
+    .btn-submit {
+      width: 100%;
+      padding: 11px;
+      background: #247758;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+      margin-top: 4px;
+    }
+    .btn-submit:hover { background: #1a5c42; }
+    .btn-submit:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    .back-link {
+      display: inline-block;
+      margin-top: 16px;
+      font-size: 13px;
+      color: #247758;
+      text-decoration: none;
+    }
+    .back-link:hover { text-decoration: underline; }
+
+    @media (max-width: 768px) {
+      body { grid-template-columns: 1fr; }
+      .left { display: none; }
+      .right { padding: 32px 24px; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="left">
+    <img class="left-img" src="/static/assets/focus-laptop.jpg" alt="" />
+    <div class="left-overlay"></div>
+    <div class="left-content">
+      <div class="brand">
+        <img src="/static/assets/vlab-logo.jpg" alt="V-Lab UFPE" style="height:38px;mix-blend-mode:multiply;" />
+      </div>
+      <p class="left-eyebrow">Automação de reuniões</p>
+      <h1 class="left-heading">Gerencie o AVAMEC Interativo sem esforço.</h1>
+      <p class="left-sub">Configure reuniões do Google Meet, co-organizadores e gravações automaticamente.</p>
+    </div>
+  </div>
+
+  <div class="right">
+    <div class="form-wrap">
+
+      {% if mode == "otp" %}
+
+        {% if sent %}
+          <!-- Etapa 2: digitar o código -->
+          <p class="form-label-top">Bem-vindo(a)</p>
+          <h2 class="form-title">Digite o código</h2>
+          <p class="form-subtitle">Enviamos um código de 6 dígitos para <strong>{{ mascara }}</strong>. Ele expira em 10 minutos.</p>
+
+          {% if error %}
+          <div class="alert alert-error">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="flex-shrink:0;margin-top:1px"><path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm.75 4.25a.75.75 0 0 0-1.5 0v3.5a.75.75 0 0 0 1.5 0v-3.5zm-.75 6a.875.875 0 1 0 0-1.75.875.875 0 0 0 0 1.75z"/></svg>
+            Código incorreto. Verifique e tente novamente.
+          </div>
+          {% endif %}
+
+          <form method="POST" action="/login/verify-code">
+            <input type="hidden" name="email" value="{{ email }}" />
+            <div class="field">
+              <label for="code">Código de verificação</label>
+              <input
+                id="code"
+                name="code"
+                type="text"
+                inputmode="numeric"
+                pattern="[0-9]{6}"
+                maxlength="6"
+                placeholder="000000"
+                class="otp-input"
+                autofocus
+                autocomplete="one-time-code"
+                required
+              />
+            </div>
+            <button type="submit" class="btn-submit" id="btn-submit">Verificar e entrar</button>
+          </form>
+          <a href="/login" class="back-link">← Usar outro e-mail</a>
+
+        {% elif expired %}
+          <!-- Código expirado -->
+          <p class="form-label-top">Bem-vindo(a)</p>
+          <h2 class="form-title">Código expirado</h2>
+          <p class="form-subtitle">Este código não é mais válido. Solicite um novo abaixo.</p>
+          <div class="alert alert-warn">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="flex-shrink:0;margin-top:1px"><path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm.75 4.25a.75.75 0 0 0-1.5 0v3.5a.75.75 0 0 0 1.5 0v-3.5zm-.75 6a.875.875 0 1 0 0-1.75.875.875 0 0 0 0 1.75z"/></svg>
+            Códigos expiram em 10 minutos.
+          </div>
+          <form method="POST" action="/login">
+            <div class="field">
+              <label for="email">E-mail da equipe</label>
+              <input id="email" name="email" type="email" placeholder="equipe@ufpe.br" autofocus required />
+            </div>
+            <button type="submit" class="btn-submit" id="btn-submit">Enviar novo código</button>
+          </form>
+
+        {% else %}
+          <!-- Etapa 1: digitar o e-mail -->
+          <p class="form-label-top">Bem-vindo(a)</p>
+          <h2 class="form-title">Entrar</h2>
+          <p class="form-subtitle">Informe o e-mail da equipe e enviaremos um código de acesso.</p>
+          <form method="POST" action="/login">
+            <div class="field">
+              <label for="email">E-mail da equipe</label>
+              <input id="email" name="email" type="email" placeholder="equipe@ufpe.br" autofocus required />
+            </div>
+            <button type="submit" class="btn-submit" id="btn-submit">Enviar código</button>
+          </form>
+        {% endif %}
+
+      {% else %}
+
+        <!-- Modo usuário/senha -->
+        <p class="form-label-top">Bem-vindo(a)</p>
+        <h2 class="form-title">Entrar</h2>
+        <p class="form-subtitle">Acesse o painel de controle do bot.</p>
+
+        {% if lockout %}
+        <div class="alert alert-warn">
+          Muitas tentativas. Tente novamente em <strong>{{ lockout_minutes }} minuto{{ 's' if lockout_minutes != 1 else '' }}</strong>.
+        </div>
+        {% elif error %}
+        <div class="alert alert-error">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="flex-shrink:0;margin-top:1px"><path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm.75 4.25a.75.75 0 0 0-1.5 0v3.5a.75.75 0 0 0 1.5 0v-3.5zm-.75 6a.875.875 0 1 0 0-1.75.875.875 0 0 0 0 1.75z"/></svg>
+          Credenciais inválidas. Verifique e tente novamente.
+        </div>
+        {% endif %}
+
+        <form method="POST" action="/login" autocomplete="on">
+          <div class="field">
+            <label for="username">Usuário</label>
+            <input id="username" name="username" type="text" placeholder="seu usuário" autocomplete="username" autofocus {% if lockout %}disabled{% endif %} required />
+          </div>
+          <div class="field">
+            <label for="password">Senha</label>
+            <div class="password-wrap">
+              <input id="password" name="password" type="password" placeholder="sua senha" autocomplete="current-password" {% if lockout %}disabled{% endif %} required />
+              <button type="button" class="toggle-pw" id="toggle-pw" aria-label="Mostrar senha" tabindex="-1">
+                <svg id="icon-show" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                <svg id="icon-hide" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+              </button>
+            </div>
+          </div>
+          <button type="submit" class="btn-submit" id="btn-submit" {% if lockout %}disabled{% endif %}>Entrar</button>
+        </form>
+
+      {% endif %}
+
+    </div>
+  </div>
+
+  <script>
+    const toggleBtn = document.getElementById('toggle-pw');
+    if (toggleBtn) {
+      const pw = document.getElementById('password');
+      const iconShow = document.getElementById('icon-show');
+      const iconHide = document.getElementById('icon-hide');
+      toggleBtn.addEventListener('click', () => {
+        const visible = pw.type === 'text';
+        pw.type = visible ? 'password' : 'text';
+        iconShow.style.display = visible ? '' : 'none';
+        iconHide.style.display = visible ? 'none' : '';
+        toggleBtn.setAttribute('aria-label', visible ? 'Mostrar senha' : 'Ocultar senha');
+      });
+    }
+
+    // Auto-avança para verificar assim que digitar 6 dígitos
+    const otpInput = document.getElementById('code');
+    if (otpInput) {
+      otpInput.addEventListener('input', () => {
+        otpInput.value = otpInput.value.replace(/\D/g, '').slice(0, 6);
+        if (otpInput.value.length === 6) {
+          document.getElementById('btn-submit').focus();
+        }
+      });
+    }
+
+    const form = document.querySelector('form');
+    if (form) {
+      form.addEventListener('submit', () => {
+        const btn = document.getElementById('btn-submit');
+        if (btn) { btn.disabled = true; btn.textContent = 'Aguarde…'; }
+      });
+    }
+  </script>
+
+</body>
+</html>

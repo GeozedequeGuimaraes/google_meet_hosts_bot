@@ -9,6 +9,7 @@ um fluxo de autenticacao proprio e separado.
 
 import base64
 import logging
+from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
 logger = logging.getLogger(__name__)
@@ -19,6 +20,16 @@ def _montar_mensagem(destinatario: str, assunto: str, corpo: str) -> dict:
     mensagem["to"] = destinatario
     mensagem["subject"] = assunto
     raw = base64.urlsafe_b64encode(mensagem.as_bytes()).decode("utf-8")
+    return {"raw": raw}
+
+
+def _montar_mensagem_html(destinatario: str, assunto: str, corpo_html: str, corpo_texto: str) -> dict:
+    msg = MIMEMultipart("alternative")
+    msg["to"] = destinatario
+    msg["subject"] = assunto
+    msg.attach(MIMEText(corpo_texto, "plain", "utf-8"))
+    msg.attach(MIMEText(corpo_html, "html", "utf-8"))
+    raw = base64.urlsafe_b64encode(msg.as_bytes()).decode("utf-8")
     return {"raw": raw}
 
 
