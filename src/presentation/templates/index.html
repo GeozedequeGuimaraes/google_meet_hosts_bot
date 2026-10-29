@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Operação Meet | V-Lab UFPE</title>
-    <link rel="stylesheet" href="/static/css/dashboard.css?v=8" />
+    <link rel="stylesheet" href="/static/css/dashboard.css?v=11" />
   </head>
   <body>
     <div class="frame">
@@ -59,6 +59,7 @@
                 <span class="conn-badge ok">Conectado</span>
                 <p class="cfg-hint" style="margin-top:10px">Credenciais e token válidos. O bot pode acessar sua conta Google.</p>
                 <p class="cfg-hint" style="margin-top:6px">Conta: <strong id="conn-account-email">—</strong></p>
+                <button class="button secondary" type="button" style="margin-top:12px;font-size:0.8rem;" id="btn-trocar-conta">Trocar conta</button>
               </div>
               <div id="conn-status-needs-auth" hidden>
                 <span class="conn-badge warn">Credenciais carregadas</span>
@@ -197,16 +198,6 @@
                   <b>Discord</b>
                   <input id="cfg-discord" type="url" placeholder="https://discord.com/api/webhooks/…" />
                   <span class="cfg-hint">Webhook do canal Discord. Servidor → Integrações → Webhooks.</span>
-                </div>
-                <div class="cfg-field">
-                  <b>Google Chat</b>
-                  <input id="cfg-gchat" type="url" placeholder="https://chat.googleapis.com/…" />
-                  <span class="cfg-hint">Webhook de um espaço no Google Chat. Configurações do espaço → Apps e integrações.</span>
-                </div>
-                <div class="cfg-field">
-                  <b>Outro canal</b>
-                  <input id="cfg-webhook" type="url" placeholder="https://…" />
-                  <span class="cfg-hint">Slack, Teams, Zapier ou qualquer endpoint HTTP POST.</span>
                 </div>
               </div>
             </div>
@@ -415,6 +406,6 @@
       </main>
     </div>
 
-    <script src="/static/js/dashboard.js?v=8"></script>
+    <script src="/static/js/dashboard.js?v=11"></script>
   </body>
 </html>

@@ -90,47 +90,74 @@ class DiscordNotificationChannel(NotificationChannel):
     def __init__(self, url: str):
         self.url = url
 
-    @staticmethod
-    def build_payload(incident: Dict[str, Any]) -> Dict[str, Any]:
-        icon = {"info": "ℹ️", "warning": "⚠️", "error": "🚨", "critical": "🛑"}.get(
-            incident.get("severity", "warning"), "⚠️"
-        )
-        incident_type = incident.get("type", "")
-        fields = [
-            {"name": "Encontro", "value": incident.get("event_id", "-"), "inline": True},
-            {"name": "Severidade", "value": incident.get("severity", "-"), "inline": True},
-        ]
-
-        if incident_type == "COHOST_ASSIGNMENT_FAILED":
-            email = incident.get("user_email", "-")
-            fields.append({
-                "name": "E-mail externo",
-                "value": f"`{email}`",
-                "inline": False,
-            })
-            fields.append({
-                "name": "O que fazer",
-                "value": "Entre em contato com o professor e peça um e-mail Gmail ou Google Workspace. Após a troca, clique **Reprocessar** no dashboard.",
-                "inline": False,
-            })
-            color = 16753920  # laranja
-        elif incident_type == "MEET_SPACE_CONFIG_FAILED":
-            fields.append({
-                "name": "O que fazer",
-                "value": "Verifique a reunião no Google Meet. Se o erro persistir, clique **Reprocessar** no dashboard.",
-                "inline": False,
-            })
-            color = 15158332  # vermelho
-        else:
-            color = 15158332
-
-        return {
-            "content": f"{icon} **Atenção, equipe V-Lab**",
+    def send_gravacao(self, titulo_evento: str, link: str) -> bool:
+        if not self.url:
+            return False
+        payload = {
+            "username": "Meet Bot",
             "embeds": [
                 {
-                    "title": incident.get("summary", "Incidente sem resumo"),
+                    "title": "🎥 Gravação disponível",
+                    "description": (
+                        f"A gravação da reunião **{titulo_evento}** já está no Drive.\n\n"
+                        f"[Abrir gravação]({link})"
+                    ),
+                    "color": 5763719,  # verde
+                    "footer": {"text": "Meet Bot · V-Lab"},
+                    "timestamp": __import__("datetime").datetime.utcnow().isoformat(),
+                }
+            ],
+        }
+        try:
+            response = requests.post(
+                self.url,
+                data=json.dumps(payload),
+                headers={"Content-Type": "application/json"},
+                timeout=10,
+            )
+            return response.status_code in (200, 201, 202, 204)
+        except Exception:
+            return False
+
+    @staticmethod
+    def build_payload(incident: Dict[str, Any]) -> Dict[str, Any]:
+        import time
+        incident_type = incident.get("type", "")
+        metadata = incident.get("metadata", {})
+        titulo = metadata.get("title") or incident.get("event_id", "")
+
+        if incident_type == "COHOST_ASSIGNMENT_FAILED":
+            email = incident.get("user_email", "")
+            embed_title = "⚠️ Co-organizador não adicionado"
+            descricao = (
+                f"`{email}` não é um e-mail Google e foi rejeitado na reunião **{titulo}**.\n\n"
+                f"O professor já foi notificado automaticamente pelo bot e pode atualizar o e-mail. "
+                f"Quando isso acontecer, clique em **Reprocessar** no dashboard."
+            )
+            color = 16312092  # amarelo
+        elif incident_type == "MEET_SPACE_CONFIG_FAILED":
+            embed_title = "🚨 Falha na configuração do Meet"
+            descricao = (
+                f"Não foi possível configurar o Meet da reunião **{titulo}**.\n\n"
+                f"Verifique a reunião no Google Meet. Se o erro persistir, clique em **Reprocessar** no dashboard."
+            )
+            color = 15158332  # vermelho
+        else:
+            embed_title = "⚠️ Incidente detectado"
+            descricao = incident.get("summary", "Verifique o dashboard para mais detalhes.")
+            color = 16312092
+
+        return {
+            "username": "Meet Bot",
+            "embeds": [
+                {
+                    "title": embed_title,
+                    "description": descricao,
                     "color": color,
-                    "fields": fields,
+                    "footer": {
+                        "text": "Meet Bot · V-Lab",
+                    },
+                    "timestamp": incident.get("first_seen") or __import__("datetime").datetime.utcnow().isoformat(),
                 }
             ],
         }

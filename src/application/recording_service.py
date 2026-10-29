@@ -171,25 +171,12 @@ def _processar_gravacao(drive_service, store, router, event_id: str, event_title
     link = link_incorporacao(arquivo)
     logger.info("Gravação encontrada: %s → %s", arquivo.get("name"), link)
 
-    sucesso = publicar_gravacao_na_plataforma(event_title, link)
+    for canal in router.channels:
+        if hasattr(canal, "send_gravacao"):
+            canal.send_gravacao(event_title, link)
+            break
 
-    if not sucesso:
-        incidente = create_incident(
-            store=store,
-            event_id=event_id,
-            incident_type="RECORDING_PUBLISH_FAILED",
-            summary=f"Gravação de '{event_title}' pronta — publicação manual necessária",
-            severity="warning",
-            metadata={
-                "meeting_title": event_title,
-                "drive_link": arquivo.get("webViewLink", ""),
-                "embed_link": link,
-                "drive_file_name": arquivo.get("name", ""),
-            },
-        )
-        router.send(incidente)
-    else:
-        logger.info("Gravação de '%s' publicada com sucesso.", event_title)
+    logger.info("Notificação de gravação enviada para '%s'.", event_title)
 
 
 def _criar_router(gmail_service, config) -> NotificationRouter:

@@ -25,9 +25,12 @@ def test_discord_payload_includes_embed_fields_and_message():
         "event_id": "evt-99",
         "status": "open",
         "user_email": "maria@example.com",
+        "metadata": {"title": "Reunião de teste"},
     }
 
     payload = DiscordNotificationChannel.build_payload(incident)
-    assert payload["content"] == "🚨 **Atenção, equipe V-Lab**"
-    assert payload["embeds"][0]["fields"][0]["name"] == "Encontro"
-    assert payload["embeds"][0]["fields"][0]["value"] == "evt-99"
+    assert payload["username"] == "Meet Bot"
+    assert "Meet" in payload["embeds"][0]["title"]
+    assert "Reunião de teste" in payload["embeds"][0]["description"]
+    assert "Reprocessar" in payload["embeds"][0]["description"]
+    assert payload["embeds"][0]["footer"]["text"] == "Meet Bot · V-Lab"

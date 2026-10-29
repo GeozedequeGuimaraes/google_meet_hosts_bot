@@ -26,7 +26,7 @@ from src.infrastructure.google.calendar_gateway import (
 from src.infrastructure.google.meet_gateway import resolver_nome_do_space_com_servico, configurar_space, promover_convidados, criar_space
 from src.infrastructure.google.calendar_gateway import substituir_conferencia_por_space_api
 from src.infrastructure.google.color_state import resolver_color_id_por_nome, STATUS_NOMES
-from src.infrastructure.google.gmail_gateway import enviar_email_coorganizador, enviar_relatorio
+from src.infrastructure.google.gmail_gateway import enviar_relatorio
 from src.application.incident_service import IncidentStore, create_incident
 from src.shared.notifications import (
     DiscordNotificationChannel,
@@ -310,12 +310,6 @@ def rodar_bot(calendar_service, meet_service, gmail_service, config):
             elif resultado["status"] == "falha_parcial":
                 with _lock:
                     eventos_com_falha.append(resultado["titulo"])
-                if not dry_run:
-                    for convidado in resultado["falhados"]:
-                        enviar_email_coorganizador(gmail_service, convidado["email"], convidado["nome"])
-                else:
-                    for convidado in resultado["falhados"]:
-                        logger.info("[DRY RUN] Enviaria e-mail de aviso para %s", convidado["email"])
 
     if (eventos_manuais or eventos_com_falha) and config.report_email_override:
         enviar_relatorio(gmail_service, config.report_email_override, eventos_manuais, eventos_com_falha)

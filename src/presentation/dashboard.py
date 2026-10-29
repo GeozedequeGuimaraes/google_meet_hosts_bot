@@ -2,6 +2,7 @@ import json
 import os
 import secrets
 import threading
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
@@ -61,19 +62,70 @@ def _get_or_404(store: IncidentStore, incident_id: str) -> dict:
         raise HTTPException(status_code=404, detail="Incidente não encontrado") from exc
 
 
+def _construir_executar(base_config, settings):
+    from src.shared.config import apply_db_settings
+    from src.infrastructure.google.auth import construir_servicos
+    from src.application.orchestrator import rodar_bot
+    config = apply_db_settings(base_config, settings)
+    cal_svc, meet_svc, gmail_svc, _ = construir_servicos(config.credentials_path, config.token_path)
+    def executar():
+        rodar_bot(cal_svc, meet_svc, gmail_svc, apply_db_settings(base_config, settings))
+    return executar
+
+
+_bg_scheduler = None
+_scheduler_lock = threading.Lock()
+
+
+def _reiniciar_scheduler(base_config, settings):
+    global _bg_scheduler
+    from src.shared.scheduler import iniciar_agendador_background
+    with _scheduler_lock:
+        if _bg_scheduler is not None:
+            try:
+                _bg_scheduler.shutdown(wait=False)
+            except Exception:
+                pass
+            _bg_scheduler = None
+        horarios_raw = settings.get("schedule") or base_config.schedule
+        if not horarios_raw:
+            return
+        horarios = [h.strip() for h in horarios_raw if h.strip()] if isinstance(horarios_raw, list) else [h.strip() for h in str(horarios_raw).split(",") if h.strip()]
+        if not horarios:
+            return
+        timezone = settings.get("timezone") or base_config.timezone
+        try:
+            executar = _construir_executar(base_config, settings)
+            _bg_scheduler = iniciar_agendador_background([(horarios, executar, "principal")], timezone=timezone)
+        except Exception as e:
+            import logging
+            logging.getLogger(__name__).error("Erro ao iniciar agendador: %s", e)
+
+
 def create_app(
     *,
     store: Optional[IncidentStore] = None,
     settings_store: Optional[SettingsStore] = None,
 ):
     _db = os.getenv("INCIDENTS_DB", "data/incidents.db")
-    app = FastAPI(title="Meet Operations Dashboard")
-    incident_store = store or IncidentStore(_db)
-    _settings = settings_store or SettingsStore(_db)
-    app.mount("/static", StaticFiles(directory=_STATIC_DIR), name="static")
 
     from src.shared.config import load_config, apply_db_settings
     _base_config = load_config()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        _reiniciar_scheduler(_base_config, (_settings or SettingsStore(_db)).get_all())
+        yield
+        if _bg_scheduler is not None:
+            try:
+                _bg_scheduler.shutdown(wait=False)
+            except Exception:
+                pass
+
+    app = FastAPI(title="Meet Operations Dashboard", lifespan=lifespan)
+    incident_store = store or IncidentStore(_db)
+    _settings = settings_store or SettingsStore(_db)
+    app.mount("/static", StaticFiles(directory=_STATIC_DIR), name="static")
 
     @app.get("/")
     def index(request: Request, _: str = Depends(_verify_credentials)):
@@ -230,7 +282,9 @@ def create_app(
 
     @app.post("/config", response_model=SettingsResponse)
     def save_config(body: SettingsRequest, _: str = Depends(_verify_credentials)):
-        return _settings.set_all(body.model_dump())
+        saved = _settings.set_all(body.model_dump())
+        _reiniciar_scheduler(_base_config, saved)
+        return saved
 
     # ── Setup de credenciais Google ────────────────────────────────────────
 

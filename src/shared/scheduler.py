@@ -3,9 +3,14 @@ from typing import Callable, List, Tuple
 
 try:
     from apscheduler.schedulers.blocking import BlockingScheduler
+    from apscheduler.schedulers.background import BackgroundScheduler
     from apscheduler.triggers.cron import CronTrigger
 except ImportError:
     class BlockingScheduler:  # type: ignore[no-redef]
+        def __init__(self, *args, **kwargs):
+            raise RuntimeError("APScheduler não está instalado. Rode: pip install -r requirements.txt")
+
+    class BackgroundScheduler:  # type: ignore[no-redef]
         def __init__(self, *args, **kwargs):
             raise RuntimeError("APScheduler não está instalado. Rode: pip install -r requirements.txt")
 
@@ -29,6 +34,27 @@ def _parse_horario(horario: str) -> tuple[int, int]:
     if not (0 <= hora <= 23 and 0 <= minuto <= 59):
         raise ValueError(f"Horário inválido: {horario}")
     return hora, minuto
+
+
+def iniciar_agendador_background(jobs: List[JobSpec], timezone: str = "America/Recife"):
+    """Versão não-bloqueante para rodar junto com o uvicorn no dashboard.
+
+    Retorna o scheduler para que o chamador possa fazer shutdown no encerramento.
+    """
+    scheduler = BackgroundScheduler(timezone=timezone)
+    for horarios, job_fn, nome in jobs:
+        for horario in horarios:
+            hora, minuto = _parse_horario(horario)
+            scheduler.add_job(
+                job_fn,
+                CronTrigger(hour=hora, minute=minuto, timezone=timezone),
+                name=f"{nome}_{horario}",
+                misfire_grace_time=300,
+            )
+            logger.info("Agendado (background) '%s' para às %s (%s)", nome, horario, timezone)
+    scheduler.start()
+    logger.info("Agendador background ativo.")
+    return scheduler
 
 
 def iniciar_agendador(jobs: List[JobSpec], timezone: str = "America/Recife") -> None:

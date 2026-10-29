@@ -74,10 +74,7 @@ def reprocessar_incidente(
 
         sucesso = resultado["status"].startswith("sucesso")
 
-        if sucesso:
-            store.resolve_incident(incident_id)
-        else:
-            store.mark_retried(incident_id)  # sinaliza que a tentativa ocorreu sem mudar status
+        store.mark_retried(incident_id)  # fica em Reprocessados para a equipe revisar e encerrar
 
         _set_job_status(
             db_path, incident_id,

@@ -49,8 +49,6 @@ const CONFIG_FIELDS = [
   { id: 'cfg-calendar-id',  key: 'calendar_id',             get: c => c.calendar_id || '',             set: v => v.trim() || 'primary' },
   { id: 'cfg-report-email', key: 'report_email_override',   get: c => c.report_email_override || '',   set: v => v.trim() },
   { id: 'cfg-discord',      key: 'discord_webhook_url',     get: c => c.discord_webhook_url || '',     set: v => v.trim() },
-  { id: 'cfg-gchat',        key: 'google_chat_webhook_url', get: c => c.google_chat_webhook_url || '', set: v => v.trim() },
-  { id: 'cfg-webhook',      key: 'webhook_url',             get: c => c.webhook_url || '',             set: v => v.trim() },
 ];
 
 /* ── Views ── */
@@ -824,6 +822,12 @@ if (_bootRoute === ROUTE_CONFIG || _bootRoute === ROUTE_CONNECTION) {
 document.getElementById('btn-replace-creds')?.addEventListener('click', () => {
   document.getElementById('conn-step1-section').hidden = false;
   document.getElementById('conn-step2-section').hidden = true;
+  document.getElementById('conn-step1-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+
+document.getElementById('btn-trocar-conta')?.addEventListener('click', () => {
+  document.getElementById('conn-step1-section').hidden = false;
+  document.getElementById('conn-step2-section').hidden = false;
   document.getElementById('conn-step1-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
 
