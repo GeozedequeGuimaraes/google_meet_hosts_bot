@@ -143,7 +143,7 @@ def _enviar_otp(email: str, code: str, credentials_path: str, token_path: str) -
         from src.infrastructure.google.auth import construir_servicos
         from src.infrastructure.google.gmail_gateway import _montar_mensagem_html
         _, _, gmail_svc, _ = construir_servicos(credentials_path, token_path)
-        assunto = f"{code} é o seu código de acesso ao Bot V-Lab"
+        assunto = "Seu código de acesso ao Bot V-Lab"
         digitos = " ".join(code)
         logo = _logo_b64()
         logo_tag = f'<img src="data:image/jpeg;base64,{logo}" alt="V-Lab UFPE" width="130" style="display:block;margin:0 auto;border-radius:12px;" />' if logo else '<span style="font-size:22px;font-weight:700;color:#10201c;">Bot V-Lab</span>'

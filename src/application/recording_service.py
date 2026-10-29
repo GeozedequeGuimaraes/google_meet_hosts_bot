@@ -67,15 +67,17 @@ def buscar_gravacao_no_drive(drive_service, titulo_evento: str, data_evento: dat
             logger.info("Nenhuma gravação encontrada no Drive para '%s' em %s", titulo_evento, data_evento)
             return None
 
-        # Prefere arquivo cujo nome contenha parte do título do evento
+        # Só retorna se o nome da gravação contiver parte do título do evento
         for arquivo in arquivos:
             if titulo_evento.lower()[:20] in arquivo.get("name", "").lower():
                 logger.info("Gravação encontrada: %s", arquivo["name"])
                 return arquivo
 
-        # Fallback: mais recente do período
-        logger.info("Gravação encontrada (sem match de título): %s", arquivos[0]["name"])
-        return arquivos[0]
+        logger.warning(
+            "Gravações encontradas no Drive mas nenhuma corresponde ao título '%s'. "
+            "Não enviando para evitar associação incorreta.", titulo_evento
+        )
+        return None
 
     except Exception as e:
         logger.error("Erro ao buscar gravação no Drive: %s", e)
@@ -115,58 +117,67 @@ def rodar_gravacoes(drive_service, gmail_service, config) -> None:
     """Job periódico agendado via recording_schedule.
 
     Consulta o processing_log das últimas 24h, busca a gravação de cada aula
-    no Drive e tenta publicar. Falhas viram incidentes no dashboard e disparam
-    alertas nos canais configurados (Discord, webhook, email).
+    no Drive usando a data real do processamento (não a data de hoje).
+    Evita reenviar notificações para gravações já notificadas.
     """
-    from src.application.incident_service import IncidentStore, create_incident
+    from src.application.incident_service import IncidentStore
 
-    hoje = datetime.date.today()
     store = IncidentStore(config.incidents_db_path)
     router = _criar_router(gmail_service, config)
 
     with sqlite3.connect(config.incidents_db_path) as conn:
         conn.row_factory = sqlite3.Row
+        # Garante tabela de controle de notificações
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS gravacoes_notificadas (
+                event_id TEXT PRIMARY KEY,
+                notificado_em TEXT NOT NULL
+            )
+        """)
+        conn.commit()
         rows = conn.execute("""
-            SELECT DISTINCT event_id, event_title FROM processing_log
-            WHERE status LIKE 'sucesso%'
-            AND dry_run = 0
-            AND processed_at >= datetime('now', '-24 hours')
+            SELECT DISTINCT p.event_id, p.event_title, p.processed_at
+            FROM processing_log p
+            LEFT JOIN gravacoes_notificadas g ON p.event_id = g.event_id
+            WHERE p.status LIKE 'sucesso%'
+            AND p.dry_run = 0
+            AND p.processed_at >= datetime('now', '-24 hours')
+            AND g.event_id IS NULL
         """).fetchall()
 
     if not rows:
-        logger.info("Nenhum evento processado nas últimas 24h — nada a buscar no Drive.")
+        logger.info("Nenhum evento novo para buscar gravação no Drive.")
         return
 
-    logger.info("Buscando gravações para %d evento(s) do dia.", len(rows))
+    logger.info("Buscando gravações para %d evento(s).", len(rows))
 
     for row in rows:
-        _processar_gravacao(
+        # Usa a data real do processamento, não a data de hoje
+        processed_at = datetime.datetime.fromisoformat(row["processed_at"].replace("Z", "+00:00"))
+        data_evento = processed_at.date()
+        notificou = _processar_gravacao(
             drive_service=drive_service,
             store=store,
             router=router,
             event_id=row["event_id"],
             event_title=row["event_title"] or "Evento sem título",
-            data=hoje,
+            data=data_evento,
         )
+        if notificou:
+            with sqlite3.connect(config.incidents_db_path) as conn:
+                conn.execute(
+                    "INSERT OR IGNORE INTO gravacoes_notificadas (event_id, notificado_em) VALUES (?, ?)",
+                    (row["event_id"], datetime.datetime.now(datetime.timezone.utc).isoformat()),
+                )
+                conn.commit()
 
 
-def _processar_gravacao(drive_service, store, router, event_id: str, event_title: str, data: datetime.date) -> None:
-    from src.application.incident_service import create_incident
-
+def _processar_gravacao(drive_service, store, router, event_id: str, event_title: str, data: datetime.date) -> bool:
     arquivo = buscar_gravacao_no_drive(drive_service, event_title, data)
 
     if not arquivo:
-        logger.warning("Gravação não encontrada no Drive para '%s'.", event_title)
-        incidente = create_incident(
-            store=store,
-            event_id=event_id,
-            incident_type="RECORDING_NOT_FOUND",
-            summary=f"Gravação não encontrada no Drive para '{event_title}'",
-            severity="warning",
-            metadata={"meeting_title": event_title},
-        )
-        router.send(incidente)
-        return
+        logger.info("Gravação não encontrada no Drive para '%s' em %s.", event_title, data)
+        return False
 
     link = link_incorporacao(arquivo)
     logger.info("Gravação encontrada: %s → %s", arquivo.get("name"), link)
@@ -177,6 +188,7 @@ def _processar_gravacao(drive_service, store, router, event_id: str, event_title
             break
 
     logger.info("Notificação de gravação enviada para '%s'.", event_title)
+    return True
 
 
 def _criar_router(gmail_service, config) -> NotificationRouter:
