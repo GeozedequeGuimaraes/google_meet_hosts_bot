@@ -1,16 +1,41 @@
 # google_meet_hosts_bot
 
-Bot que automatiza a configuração de reuniões do Google Meet criadas pelo AVAMEC Interativo. Quando um evento novo aparece no Calendar, ele configura o Meet e adiciona quem precisa como co-organizador, sem ninguém precisar fazer isso na mão.
-
-Tem um dashboard web pra acompanhar o que está acontecendo, ver falhas, reprocessar e disparar o bot manualmente quando precisar.
+Bot que automatiza a configuração de reuniões do Google Meet criadas pelo AVAMEC Interativo. Quando um evento novo aparece no Calendar, ele configura o Meet, adiciona os co-organizadores e avisa a equipe se algo der errado. Tudo sem ninguém precisar fazer isso na mão.
 
 ---
 
-## O que ele faz
+## O que o bot faz automaticamente
 
-O bot olha uma janela de datas no Calendar. Todo evento que ainda não foi tocado ele processa: configura o espaço do Meet e promove os co-organizadores listados na descrição do evento. Quando termina, pinta o evento de uma cor no Calendar pra indicar o status. Amarelo significa sucesso com co-host, roxo significa sucesso sem co-host e vermelho significa que algo falhou.
+Quando roda, o bot olha uma janela de datas no Calendar e processa cada evento que ainda não foi tocado:
 
-Se algo der errado, vira um incidente no dashboard. A equipe pode ver o que falhou, encerrar manualmente ou pedir um reprocessamento.
+1. Verifica se o evento tem Google Meet. Se não tiver, pula.
+2. Configura o espaço do Meet: abre o acesso para qualquer um entrar, ativa o relatório de presença e liga a gravação automática.
+3. Lê os co-organizadores do evento. Ele verifica dois lugares: a lista de convidados do Calendar e a descrição do evento. Se encontrar emails na descrição que ainda não estão como convidados, adiciona no evento também.
+4. Promove esses emails como co-host no Meet, dando a eles controles de host dentro da reunião.
+5. Pinta o evento de uma cor no Calendar pra indicar o resultado. Amarelo significa que deu tudo certo com co-host, roxo significa que configurou o Meet mas não havia co-host pra adicionar e vermelho significa que algo falhou.
+6. Se algo der errado, registra um incidente no dashboard e notifica a equipe pelo Discord.
+
+Depois que as aulas terminam, um segundo job periódico entra no Drive, busca a gravação de cada reunião do dia pelo título e data, e manda o link direto no Discord pra equipe publicar no AVAMEC.
+
+---
+
+## O dashboard
+
+O dashboard é a interface web do bot. Ele fica disponível o tempo todo enquanto o servidor está rodando e serve pra equipe acompanhar e controlar tudo.
+
+**O que dá pra fazer pelo dashboard:**
+
+- Disparar o bot manualmente sem precisar esperar o horário agendado
+- Ver o placar de cada execução: quantos eventos foram processados, quantos deram certo e quantos falharam
+- Ver todos os incidentes abertos com o motivo da falha, quando aconteceu e qual reunião foi afetada
+- Reprocessar um incidente manualmente depois que o problema foi corrigido
+- Encerrar incidentes que já foram resolvidos
+- Excluir registros antigos que não precisam mais ficar no histórico
+- Ver o histórico de incidentes encerrados
+- Configurar os horários de execução automática, o calendário a monitorar, a janela de datas e o fuso horário
+- Configurar o webhook do Discord para notificações de falha
+- Configurar o email que recebe o relatório de execução
+- Conectar e trocar a conta Google usada pelo bot
 
 ---
 
@@ -88,7 +113,7 @@ Cola os valores nas variáveis `GOOGLE_CREDENTIALS_B64` e `GOOGLE_TOKEN_B64` nas
 
 ## Co-organizadores
 
-O bot lê a descrição do evento no Calendar pra saber quem adicionar como co-host. O formato é livre, ele extrai qualquer endereço de e-mail que encontrar no texto. Se a descrição estiver vazia, ele configura o Meet mas não adiciona ninguém.
+O bot verifica dois lugares no evento pra encontrar quem deve ser co-host: a lista de convidados do Calendar e a descrição do evento. O formato da descrição é livre, ele extrai qualquer endereço de email que encontrar no texto. Emails encontrados na descrição que ainda não estão como convidados são adicionados ao evento automaticamente antes de serem promovidos a co-host.
 
 Os co-organizadores recebem papel de host dentro da reunião, o que dá a eles controles como silenciar participantes, remover e encerrar a reunião. Isso não aparece no campo Organizador do Calendar, é um papel do Meet em si.
 
@@ -102,25 +127,34 @@ Em contas Google Workspace com licença Meet esse fluxo alternativo geralmente n
 
 ---
 
-## Ideias para versões futuras
+## O que falta implementar e depende de acesso ao AVAMEC
 
-**Notificação interna no AVAMEC quando o e-mail do co-organizador é inválido**
+Essas funcionalidades foram projetadas mas não puderam ser concluídas porque dependem de recursos que só a equipe com acesso ao AVAMEC pode fornecer.
 
-Hoje, quando o bot não consegue adicionar alguém como co-host por causa de um e-mail que não é Google, o incidente aparece no dashboard e a equipe de assessoria fica sabendo pelo Discord. O próximo passo natural seria notificar o professor diretamente dentro do AVAMEC, sem depender de canais externos.
+**Publicar gravações automaticamente na plataforma**
 
-O bot chegou a enviar um e-mail automático para o endereço com problema com o seguinte conteúdo:
+Hoje o bot encontra a gravação no Drive e manda o link pelo Discord pra equipe publicar manualmente. O fluxo completo seria o bot publicar sozinho no lugar certo dentro do AVAMEC. Para isso é necessário:
 
-> Assunto: Configuração de reunião no Google Meet — AVAMEC Interativo
->
-> Identificamos que não foi possível adicionar o seu e-mail como coorganizador(a) da reunião no Google Meet. Isso ocorre porque o endereço informado não é vinculado a uma conta Google (Gmail ou Google Workspace). Para que você tenha acesso às opções de coorganização e gravação, pedimos que informe um e-mail Gmail ou institucional Google ao responsável pelo seu encontro.
->
-> Atenciosamente, Equipe de Assessoria Pedagógica — V-Lab UFPE
+- Web Services API do Moodle habilitada na plataforma
+- Token de acesso com permissão de criação de recursos
+- Mapeamento entre o título do evento no Calendar e o ID do curso correspondente no Moodle
 
-Esse envio foi removido porque o canal mais adequado é uma notificação dentro do próprio AVAMEC, chegando direto para o professor do encontro. Para isso a equipe do AVAMEC precisaria expor algum dos seguintes recursos:
+**Notificar o professor dentro do AVAMEC quando o email do co-host é inválido**
 
-- Um endpoint de webhook que o bot possa chamar com o `event_id` e uma mensagem
-- Um canal de notificação interna da plataforma com uma API de envio
-- Ou acesso ao identificador do professor no sistema para que o bot possa construir a notificação no formato esperado
+Quando o bot não consegue adicionar alguém como co-host porque o email não é Google, hoje o incidente aparece no dashboard e a equipe fica sabendo pelo Discord. O ideal seria o próprio AVAMEC notificar o professor que criou o evento, sem depender de canal externo.
+
+O bot chegou a enviar um email automático direto para o endereço com problema, mas esse envio foi removido porque o canal mais adequado é uma notificação interna da plataforma. Para implementar isso é necessário:
+
+- Um endpoint ou webhook do AVAMEC que o bot possa chamar com uma mensagem e o identificador do evento
+- Ou acesso ao identificador do professor no sistema para construir a notificação no formato esperado
+
+A mensagem que era enviada por email era esta:
+
+> Não foi possível adicionar o seu e-mail como co-organizador da reunião no Google Meet. Isso ocorre porque o endereço informado não é vinculado a uma conta Google. Para que você possa acessar as opções de co-organização e gravação, informe um e-mail Gmail ou Google Workspace ao responsável pelo seu encontro.
+
+**Mover gravações para uma pasta específica no Drive**
+
+O Google Meet salva as gravações na pasta padrão do Drive do organizador. A API do Drive permite mover arquivos para qualquer pasta depois que são criados. Basta que a equipe defina qual pasta usar e forneça o ID dela.
 
 ---
 
@@ -129,8 +163,10 @@ Esse envio foi removido porque o canal mais adequado é uma notificação dentro
 ```
 src/
   application/
-    orchestrator.py          # fluxo principal
-    incident_service.py      # registro de falhas
+    orchestrator.py          # fluxo principal do bot
+    incident_service.py      # registro de falhas no dashboard
+    recording_service.py     # busca gravações no Drive e notifica
+    reprocessing_service.py  # reprocessamento manual de incidentes
   infrastructure/google/
     auth.py                  # OAuth2
     calendar_gateway.py      # leitura e escrita de eventos
@@ -141,6 +177,9 @@ src/
     dashboard.py             # API FastAPI + dashboard web
     templates/index.html
     static/
+  shared/
+    notifications.py         # Discord e email
+    scheduler.py             # agendamento automático
 tests/
-main.py                      # entrada pro modo agendado
+main.py                      # entrada pro modo agendado sem dashboard
 ```
