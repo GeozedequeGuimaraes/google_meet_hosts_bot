@@ -536,6 +536,20 @@ def create_app(
         _user_repo.set_active(user_id, True)
         return {"ok": True}
 
+    @app.delete("/admin/users/{user_id}")
+    def admin_delete_user(user_id: str, request: Request, _=Depends(_require_admin)):
+        if user_id == request.session.get("user_id"):
+            raise HTTPException(400, "Você não pode excluir sua própria conta.")
+        user = _user_repo.get_by_id(user_id)
+        if not user:
+            raise HTTPException(404, "Usuário não encontrado.")
+        if user.role == "admin":
+            remaining_admins = sum(1 for u in _user_repo.list_all() if u.role == "admin" and u.id != user_id)
+            if remaining_admins == 0:
+                raise HTTPException(400, "Não é possível excluir o único admin.")
+        _user_repo.delete(user_id)
+        return {"ok": True}
+
     @app.patch("/admin/users/{user_id}/password")
     async def admin_reset_password(user_id: str, request: Request, _=Depends(_require_admin)):
         body = await request.json()

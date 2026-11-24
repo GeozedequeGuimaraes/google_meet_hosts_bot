@@ -4,16 +4,19 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Entrar · Bot V-Lab</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
     body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
       display: grid;
       grid-template-columns: 0.95fr 1.05fr;
       height: 100vh;
       overflow: hidden;
-      background: #f6faf7;
+      background: #f8f9fa;
     }
 
     .left {
@@ -58,15 +61,7 @@
       place-items: center;
       font-weight: 800;
       font-size: 13px;
-      color: #247758;
-    }
-    .left-eyebrow {
-      border-left: 2px solid rgba(255,255,255,0.7);
-      padding-left: 16px;
-      font-size: 13px;
-      font-weight: 600;
-      color: #d1fae5;
-      margin-bottom: 16px;
+      color: #0d7661;
     }
     .left-heading {
       font-size: 36px;
@@ -94,8 +89,8 @@
     .form-wrap {
       width: 100%;
       max-width: 420px;
-      border-top: 1px solid #cbe9d9;
-      border-bottom: 1px solid #cbe9d9;
+      border-top: 1px solid #e5e8e1;
+      border-bottom: 1px solid #e5e8e1;
       padding: 32px 0;
     }
     .form-label-top {
@@ -103,7 +98,7 @@
       font-weight: 700;
       letter-spacing: 0.18em;
       text-transform: uppercase;
-      color: #247758;
+      color: #0d7661;
       margin-bottom: 16px;
     }
     .form-title {
@@ -140,8 +135,8 @@
       transition: border-color 0.15s, box-shadow 0.15s;
     }
     .field input:focus {
-      border-color: #247758;
-      box-shadow: 0 0 0 3px rgba(36,119,88,0.1);
+      border-color: #0d7661;
+      box-shadow: 0 0 0 3px rgba(13,118,97,0.1);
     }
 
     /* Campo OTP grande */
@@ -160,8 +155,8 @@
       transition: border-color 0.15s, box-shadow 0.15s;
     }
     .otp-input:focus {
-      border-color: #247758;
-      box-shadow: 0 0 0 3px rgba(36,119,88,0.1);
+      border-color: #0d7661;
+      box-shadow: 0 0 0 3px rgba(13,118,97,0.1);
     }
 
     .password-wrap { position: relative; }
@@ -190,7 +185,7 @@
     .btn-submit {
       width: 100%;
       padding: 11px;
-      background: #247758;
+      background: #0d7661;
       color: #fff;
       border: none;
       border-radius: 8px;
@@ -200,14 +195,14 @@
       transition: background 0.15s;
       margin-top: 4px;
     }
-    .btn-submit:hover { background: #1a5c42; }
+    .btn-submit:hover { background: #0a5a4a; }
     .btn-submit:disabled { opacity: 0.6; cursor: not-allowed; }
 
     .back-link {
       display: inline-block;
       margin-top: 16px;
       font-size: 13px;
-      color: #247758;
+      color: #0d7661;
       text-decoration: none;
     }
     .back-link:hover { text-decoration: underline; }
@@ -226,9 +221,10 @@
     <div class="left-overlay"></div>
     <div class="left-content">
       <div class="brand">
-        <img src="/static/assets/vlab-logo.jpg" alt="V-Lab UFPE" style="height:38px;mix-blend-mode:multiply;" />
+        <div style="background:#fff;border-radius:10px;padding:5px 8px;display:inline-flex;align-items:center;">
+          <img src="/static/assets/vlab-logo.jpg" alt="V-Lab UFPE" style="height:32px;display:block;" />
+        </div>
       </div>
-      <p class="left-eyebrow">Automação de reuniões</p>
       <h1 class="left-heading">Gerencie o AVAMEC Interativo sem esforço.</h1>
       <p class="left-sub">Configure reuniões do Google Meet, co-organizadores e gravações automaticamente.</p>
     </div>

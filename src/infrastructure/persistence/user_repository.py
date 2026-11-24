@@ -66,6 +66,10 @@ class UserRepository:
         with self._conn() as conn:
             conn.execute("UPDATE users SET is_active = ? WHERE id = ?", (1 if active else 0, user_id))
 
+    def delete(self, user_id: str) -> None:
+        with self._conn() as conn:
+            conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+
     def update_password(self, user_id: str, new_hash: str) -> None:
         with self._conn() as conn:
             conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (new_hash, user_id))

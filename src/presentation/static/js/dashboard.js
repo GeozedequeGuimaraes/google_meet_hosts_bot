@@ -954,8 +954,11 @@ const loadMembers = async () => {
       <td><span class="status-badge ${u.is_active ? 'active' : 'inactive'}">${u.is_active ? 'Ativo' : 'Inativo'}</span></td>
       <td></td>`;
     const actionCell = tr.querySelector('td:last-child');
+    actionCell.style.display = 'flex';
+    actionCell.style.gap = '6px';
+
     if (u.role !== 'admin') {
-      const btn = createButton(
+      const btnToggle = createButton(
         u.is_active ? 'Desativar' : 'Ativar',
         'button secondary',
         async () => {
@@ -964,9 +967,27 @@ const loadMembers = async () => {
           if (res.ok) loadMembers();
         }
       );
-      btn.style.fontSize = '0.75rem';
-      btn.style.padding  = '3px 10px';
-      actionCell.appendChild(btn);
+      btnToggle.style.fontSize = '0.75rem';
+      btnToggle.style.padding  = '3px 10px';
+      actionCell.appendChild(btnToggle);
+    }
+
+    if (u.role !== 'admin') {
+      const btnDelete = createButton('Excluir', 'button secondary', async () => {
+        if (!confirm(`Excluir o acesso de "${u.username}" permanentemente?`)) return;
+        const res = await fetch(`/admin/users/${u.id}`, { method: 'DELETE' });
+        if (res.ok) {
+          loadMembers();
+        } else {
+          const err = await res.json().catch(() => ({}));
+          alert(err.detail || 'Não foi possível excluir.');
+        }
+      });
+      btnDelete.style.fontSize    = '0.75rem';
+      btnDelete.style.padding     = '3px 10px';
+      btnDelete.style.color       = 'var(--danger)';
+      btnDelete.style.borderColor = 'var(--danger)';
+      actionCell.appendChild(btnDelete);
     }
     tbody.appendChild(tr);
   });
