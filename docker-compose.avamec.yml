@@ -1,0 +1,51 @@
+# MySQL local para testar a integração AVAMEC sem mexer no banco de produção.
+#
+# Como usar:
+#   1. Suba o banco:
+#        docker compose -f docker-compose.avamec.yml up -d
+#
+#   2. Restaure o dump (aguarde o MySQL inicializar ~20s na primeira vez):
+#        docker compose -f docker-compose.avamec.yml exec -T db \
+#          mysql -uroot -proot redu_database \
+#          < /Users/ggs/avamec-dados/redu-dumps/redu_backup_20261006.sql
+#
+#   3. Copie .env.example para .env e preencha as variáveis AVAMEC_DB_*:
+#        AVAMEC_DB_HOST=127.0.0.1
+#        AVAMEC_DB_PORT=3307
+#        AVAMEC_DB_NAME=redu_database
+#        AVAMEC_DB_USER=bot_readonly
+#        AVAMEC_DB_PASSWORD=bot_readonly
+#
+#   4. Suba o bot normalmente:
+#        ADMIN_USERNAME=admin ADMIN_PASSWORD=admin123 \
+#        uvicorn src.presentation.dashboard:app --reload
+#
+#   Para parar e remover o banco local:
+#        docker compose -f docker-compose.avamec.yml down -v
+
+services:
+  db:
+    image: mysql:5.7
+    container_name: avamec_db_local
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: redu_database
+      MYSQL_USER: bot_readonly
+      MYSQL_PASSWORD: bot_readonly
+    command: >
+      --character-set-server=utf8mb4
+      --collation-server=utf8mb4_unicode_ci
+      --sql-mode="STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION"
+    ports:
+      - "3307:3306"   # 3307 para não conflitar com MySQL local se já tiver instalado
+    volumes:
+      - avamec_db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-uroot", "-proot"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  avamec_db_data:

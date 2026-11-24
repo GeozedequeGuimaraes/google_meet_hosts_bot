@@ -3,6 +3,12 @@ import yaml
 from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv(override=False)  # não sobrescreve vars já definidas no ambiente
+except ImportError:
+    pass
+
 
 @dataclass
 class Config:
