@@ -27,7 +27,7 @@ from src.infrastructure.google.calendar_gateway import (
 from src.infrastructure.google.meet_gateway import resolver_nome_do_space_com_servico, configurar_space, promover_convidados, criar_space, SpaceConfig
 from src.infrastructure.google.calendar_gateway import substituir_conferencia_por_space_api
 from src.infrastructure.google.color_state import resolver_color_id_por_nome, STATUS_NOMES
-from src.infrastructure.google.gmail_gateway import enviar_relatorio
+from src.infrastructure.google.gmail_gateway import enviar_relatorio, enviar_email_coorganizador
 from src.application.incident_service import IncidentStore, create_incident
 from src.infrastructure.avamec.gateway import AvamecGateway, criar_gateway as criar_gateway_avamec
 from src.shared.notifications import (
@@ -113,7 +113,7 @@ def _gerar_tags(incident_type: str, evento: dict, incidente: dict, user_email: s
     return tags
 
 
-def processar_evento(calendar_service, meet_service, calendar_id, evento, cores_id, incident_store=None, notification_router=None, dry_run=False, avamec_gateway: "AvamecGateway | None" = None):
+def processar_evento(calendar_service, meet_service, calendar_id, evento, cores_id, incident_store=None, notification_router=None, dry_run=False, avamec_gateway: "AvamecGateway | None" = None, gmail_service=None):
     event_id = evento["id"]
     titulo = evento.get("summary", "Evento sem titulo")
     logger.info("Processando evento: %s", titulo)
@@ -232,20 +232,35 @@ def processar_evento(calendar_service, meet_service, calendar_id, evento, cores_
     if falhados:
         if incident_store is not None:
             for convidado in falhados:
+                email_falhou = convidado.get("email", "")
+                motivo       = convidado.get("motivo") or ""
                 incidente = create_incident(
                     store=incident_store,
                     event_id=event_id,
                     incident_type="COHOST_ASSIGNMENT_FAILED",
-                    summary=_gerar_summary("COHOST_ASSIGNMENT_FAILED", titulo, email=convidado.get("email"), motivo=convidado.get("motivo")),
+                    summary=_gerar_summary("COHOST_ASSIGNMENT_FAILED", titulo, email=email_falhou, motivo=motivo),
                     severity="warning",
-                    user_email=convidado.get("email"),
-                    metadata={"title": titulo, "reason": convidado.get("motivo") or "cohost_assignment_failed"},
+                    user_email=email_falhou,
+                    metadata={"title": titulo, "reason": motivo or "cohost_assignment_failed"},
                 )
-                tags = _gerar_tags("COHOST_ASSIGNMENT_FAILED", evento, incidente, user_email=convidado.get("email"))
+                tags = _gerar_tags("COHOST_ASSIGNMENT_FAILED", evento, incidente, user_email=email_falhou)
                 if tags:
                     incident_store.add_tags(incidente["id"], tags)
                 if notification_router is not None:
                     notification_router.send(incidente)
+
+                # Notifica o criador da reunião (via AVAMEC) quando o e-mail não é Google
+                _dominio = email_falhou.split("@")[-1].lower() if "@" in email_falhou else ""
+                _nao_google = _dominio and _dominio not in {"gmail.com", "googlemail.com"} and not _dominio.endswith(".gapps.com")
+                if _nao_google and avamec_info and avamec_info.creator_email and gmail_service:
+                    if not dry_run:
+                        enviar_email_coorganizador(
+                            gmail_service,
+                            email_destinatario=avamec_info.creator_email,
+                            nome_destinatario=avamec_info.creator_nome,
+                            titulo_reuniao=titulo,
+                            email_invalido=email_falhou,
+                        )
         if not dry_run:
             atualizar_cor_do_evento(calendar_service, calendar_id, event_id, cores_id["falha_coorganizador_aviso"])
         status = "falha_parcial"
@@ -336,6 +351,7 @@ def rodar_bot(calendar_service, meet_service, gmail_service, config):
             notification_router=notification_router,
             dry_run=dry_run,
             avamec_gateway=avamec_gw,
+            gmail_service=gmail_service,
         )
 
     with ThreadPoolExecutor(max_workers=_MAX_WORKERS) as executor:
