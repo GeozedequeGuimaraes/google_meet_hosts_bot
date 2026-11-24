@@ -29,7 +29,10 @@ from src.infrastructure.google.calendar_gateway import substituir_conferencia_po
 from src.infrastructure.google.color_state import resolver_color_id_por_nome, STATUS_NOMES
 from src.infrastructure.google.gmail_gateway import enviar_relatorio, enviar_email_coorganizador
 from src.application.incident_service import IncidentStore, create_incident
-from src.infrastructure.avamec.gateway import AvamecGateway, criar_gateway as criar_gateway_avamec
+from src.infrastructure.avamec.gateway import (
+    AvamecGateway, ConfiguracaoError, ConexaoError,
+    criar_gateway as criar_gateway_avamec,
+)
 from src.shared.notifications import (
     DiscordNotificationChannel,
     EmailNotificationChannel,
@@ -121,7 +124,12 @@ def processar_evento(calendar_service, meet_service, calendar_id, evento, cores_
     convidados = obter_convidados(evento)
 
     # ── Enriquecimento via AVAMEC ─────────────────────────────────────────────
-    avamec_info = avamec_gateway.buscar_evento(event_id) if avamec_gateway else None
+    avamec_info = None
+    if avamec_gateway:
+        try:
+            avamec_info = avamec_gateway.buscar_evento(event_id)
+        except ConexaoError as e:
+            logger.error("AVAMEC indisponível para evento '%s': %s. Prosseguindo sem enriquecimento.", titulo, e)
 
     if avamec_info and avamec_info.attendee_emails:
         # Campo estruturado da plataforma tem prioridade sobre regex na descrição
@@ -279,9 +287,13 @@ def processar_evento(calendar_service, meet_service, calendar_id, evento, cores_
 
 
 def rodar_bot(calendar_service, meet_service, gmail_service, config):
-    avamec_gw = criar_gateway_avamec()
-    if avamec_gw:
-        logger.info("Integração AVAMEC ativa.")
+    try:
+        avamec_gw = criar_gateway_avamec()
+        if avamec_gw:
+            logger.info("Integração AVAMEC ativa.")
+    except ConfiguracaoError as e:
+        logger.error("AVAMEC desativado — configuração inválida: %s", e)
+        avamec_gw = None
     tz = ZoneInfo(getattr(config, "timezone", "America/Recife"))
     hoje = datetime.datetime.now(tz).date()
     data_inicio = hoje - datetime.timedelta(days=config.days_behind)
