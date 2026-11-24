@@ -17,7 +17,9 @@ Fluxo:
 
 import datetime
 import logging
+import re
 import sqlite3
+import unicodedata
 from typing import Optional
 
 from src.shared.notifications import (
@@ -31,16 +33,80 @@ from src.shared.notifications import (
 logger = logging.getLogger(__name__)
 
 _MIME_MEET_RECORDING = "video/mp4"
-_NOME_PREFIXO_MEET = "Gravação de"  # padrão do Google Meet em pt-BR
+_NOME_PREFIXO_MEET = "Gravação de"       # padrão pt-BR do Google Meet
+_NOME_PREFIXO_MEET_EN = "Recording of"   # fallback inglês
+
+# Stop words pt-BR que não contribuem para identificação do evento
+_STOP_WORDS = {
+    "de", "da", "do", "das", "dos", "a", "o", "e", "em", "para",
+    "com", "no", "na", "nos", "nas", "ao", "aos", "as", "os",
+    "um", "uma", "uns", "umas", "se", "que", "por", "ate",
+}
+
+
+def _normalizar(texto: str) -> str:
+    """Lowercase + remove acentos + remove pontuação + colapsa espaços."""
+    texto = texto.lower()
+    texto = unicodedata.normalize("NFD", texto)
+    texto = "".join(c for c in texto if unicodedata.category(c) != "Mn")
+    texto = re.sub(r"[^a-z0-9\s]", " ", texto)
+    return " ".join(texto.split())
+
+
+def _tokens(texto: str) -> set[str]:
+    """Tokeniza e remove stop words. Mantém dígitos pois distinguem 'Aula 1' de 'Aula 2'."""
+    return {
+        t for t in _normalizar(texto).split()
+        if t not in _STOP_WORDS and (len(t) > 1 or t.isdigit())
+    }
+
+
+def _score_correspondencia(titulo_evento: str, nome_arquivo: str) -> float:
+    """Proporção dos tokens do título que aparecem no nome do arquivo.
+
+    Números são tratados como identificadores críticos: se qualquer número
+    presente no título do evento não aparece no arquivo, retorna 0.0 imediatamente.
+    Isso evita que "Aula 1 - Turma A" seja associada a "Aula 2 - Turma A",
+    onde apenas o número muda e dois terços dos tokens coincidiriam.
+
+    Para tokens não-numéricos, usa overlap normalizado pelo tamanho do título.
+
+    Exemplos:
+      "Aula 1 - Turma A" vs "Gravação de Aula 1 Turma A 2024-11-20"  → 1.0  ✓
+      "Aula 1 - Turma A" vs "Gravação de Aula 2 Turma A 2024-11-20"  → 0.0  ✓ (número diferente)
+      "Reunião de Planejamento" vs "Gravação de Reuniao Planejamento" → 1.0  ✓
+    """
+    tokens_titulo = _tokens(titulo_evento)
+    tokens_arquivo = _tokens(nome_arquivo)
+    if not tokens_titulo:
+        return 0.0
+
+    # Restrição rígida: todos os números do título devem aparecer no arquivo
+    numeros_titulo = {t for t in tokens_titulo if t.isdigit()}
+    if numeros_titulo and not numeros_titulo.issubset(tokens_arquivo):
+        return 0.0
+
+    return len(tokens_titulo & tokens_arquivo) / len(tokens_titulo)
 
 
 # ── Busca no Drive ─────────────────────────────────────────────────────────────
 
-def buscar_gravacao_no_drive(drive_service, titulo_evento: str, data_evento: datetime.date) -> Optional[dict]:
+def buscar_gravacao_no_drive(
+    drive_service,
+    titulo_evento: str,
+    data_evento: datetime.date,
+    limiar_score: float = 0.6,
+) -> Optional[dict]:
     """Busca no Google Drive a gravação de um evento pelo título e data.
 
-    Janela de busca: dia do evento + 1 dia seguinte (gravação pode terminar
-    após meia-noite e o processamento do Meet leva alguns minutos após o fim).
+    Janela de busca: dia do evento até fim do dia seguinte. Gravações do
+    Meet podem ser finalizadas alguns minutos ou até horas após o término
+    da reunião.
+
+    A correspondência título↔arquivo usa token overlap normalizado:
+    pelo menos `limiar_score` (padrão 60%) dos tokens significativos do
+    título devem aparecer no nome do arquivo. Isso tolera diferenças de
+    pontuação, acentos e ordem de palavras.
     """
     data_min = datetime.datetime.combine(data_evento, datetime.time.min).isoformat() + "Z"
     data_max = datetime.datetime.combine(
@@ -49,7 +115,7 @@ def buscar_gravacao_no_drive(drive_service, titulo_evento: str, data_evento: dat
 
     query = (
         f"mimeType='{_MIME_MEET_RECORDING}'"
-        f" and name contains '{_NOME_PREFIXO_MEET}'"
+        f" and (name contains '{_NOME_PREFIXO_MEET}' or name contains '{_NOME_PREFIXO_MEET_EN}')"
         f" and createdTime >= '{data_min}'"
         f" and createdTime <= '{data_max}'"
         f" and trashed = false"
@@ -60,28 +126,47 @@ def buscar_gravacao_no_drive(drive_service, titulo_evento: str, data_evento: dat
             q=query,
             fields="files(id, name, webViewLink, webContentLink, createdTime)",
             orderBy="createdTime desc",
-            pageSize=5,
+            pageSize=10,
         ).execute()
-        arquivos = result.get("files", [])
-        if not arquivos:
-            logger.info("Nenhuma gravação encontrada no Drive para '%s' em %s", titulo_evento, data_evento)
-            return None
-
-        # Só retorna se o nome da gravação contiver parte do título do evento
-        for arquivo in arquivos:
-            if titulo_evento.lower()[:20] in arquivo.get("name", "").lower():
-                logger.info("Gravação encontrada: %s", arquivo["name"])
-                return arquivo
-
-        logger.warning(
-            "Gravações encontradas no Drive mas nenhuma corresponde ao título '%s'. "
-            "Não enviando para evitar associação incorreta.", titulo_evento
+    except Exception as e:
+        # Separa erro técnico (rede, quota, permissão) de "não encontrado"
+        logger.error(
+            "Falha ao consultar Drive para '%s' em %s: %s",
+            titulo_evento, data_evento, e,
         )
         return None
 
-    except Exception as e:
-        logger.error("Erro ao buscar gravação no Drive: %s", e)
+    arquivos = result.get("files", [])
+    if not arquivos:
+        logger.info("Nenhuma gravação no Drive para '%s' em %s.", titulo_evento, data_evento)
         return None
+
+    # Seleciona o arquivo com maior score; rejeita se abaixo do limiar
+    melhor_arquivo = None
+    melhor_score = 0.0
+    for arquivo in arquivos:
+        score = _score_correspondencia(titulo_evento, arquivo.get("name", ""))
+        logger.debug(
+            "Score %.2f — evento '%s' vs arquivo '%s'",
+            score, titulo_evento, arquivo.get("name"),
+        )
+        if score > melhor_score:
+            melhor_score = score
+            melhor_arquivo = arquivo
+
+    if melhor_score >= limiar_score and melhor_arquivo:
+        logger.info(
+            "Gravação associada (score %.0f%%): %s",
+            melhor_score * 100, melhor_arquivo["name"],
+        )
+        return melhor_arquivo
+
+    logger.warning(
+        "Gravações encontradas mas nenhuma corresponde suficientemente a '%s' "
+        "(melhor score: %.0f%%, limiar: %.0f%%). Não associando para evitar erro.",
+        titulo_evento, melhor_score * 100, limiar_score * 100,
+    )
+    return None
 
 
 def link_incorporacao(arquivo_drive: dict) -> Optional[str]:
@@ -116,9 +201,8 @@ def publicar_gravacao_na_plataforma(titulo_evento: str, link: str) -> bool:
 def rodar_gravacoes(drive_service, gmail_service, config) -> None:
     """Job periódico agendado via recording_schedule.
 
-    Consulta o processing_log das últimas 24h, busca a gravação de cada aula
-    no Drive usando a data real do processamento (não a data de hoje).
-    Evita reenviar notificações para gravações já notificadas.
+    Usa event_date (data real da aula) para buscar a gravação no Drive.
+    Fallback para processed_at em registros antigos sem event_date.
     """
     from src.application.incident_service import IncidentStore
 
@@ -127,7 +211,6 @@ def rodar_gravacoes(drive_service, gmail_service, config) -> None:
 
     with sqlite3.connect(config.incidents_db_path) as conn:
         conn.row_factory = sqlite3.Row
-        # Garante tabela de controle de notificações
         conn.execute("""
             CREATE TABLE IF NOT EXISTS gravacoes_notificadas (
                 event_id TEXT PRIMARY KEY,
@@ -135,13 +218,15 @@ def rodar_gravacoes(drive_service, gmail_service, config) -> None:
             )
         """)
         conn.commit()
+        # Janela: eventos cuja aula ocorreu nas últimas 48h (ampla para cobrir atrasos no Drive)
         rows = conn.execute("""
-            SELECT DISTINCT p.event_id, p.event_title, p.processed_at
+            SELECT DISTINCT p.event_id, p.event_title, p.processed_at,
+                   COALESCE(p.event_date, substr(p.processed_at, 1, 10)) AS data_aula
             FROM processing_log p
             LEFT JOIN gravacoes_notificadas g ON p.event_id = g.event_id
             WHERE p.status LIKE 'sucesso%'
             AND p.dry_run = 0
-            AND p.processed_at >= datetime('now', '-24 hours')
+            AND COALESCE(p.event_date, substr(p.processed_at, 1, 10)) >= date('now', '-2 days')
             AND g.event_id IS NULL
         """).fetchall()
 
@@ -152,9 +237,7 @@ def rodar_gravacoes(drive_service, gmail_service, config) -> None:
     logger.info("Buscando gravações para %d evento(s).", len(rows))
 
     for row in rows:
-        # Usa a data real do processamento, não a data de hoje
-        processed_at = datetime.datetime.fromisoformat(row["processed_at"].replace("Z", "+00:00"))
-        data_evento = processed_at.date()
+        data_evento = datetime.date.fromisoformat(row["data_aula"])
         notificou = _processar_gravacao(
             drive_service=drive_service,
             store=store,

@@ -169,8 +169,7 @@ class IncidentStore:
         inc_severity = IncidentSeverity(severity)
         now = self._now()
 
-        existing = self._repo.find_open(inc_type, inc_type, user_email) if False else \
-                   self._repo.find_open(event_id, inc_type, user_email)
+        existing = self._repo.find_open(event_id, inc_type, user_email)
 
         if existing:
             # Atualiza incidente existente — incrementa retries, appenda histórico
@@ -276,16 +275,24 @@ class IncidentStore:
             conn.execute("DELETE FROM incidents WHERE id = ?", (incident_id,))
             conn.commit()
 
-    def log_processing(self, event_id: str, event_title: str, status: str, dry_run: bool = False) -> None:
+    def log_processing(
+        self,
+        event_id: str,
+        event_title: str,
+        status: str,
+        dry_run: bool = False,
+        event_date: Optional[str] = None,
+        config_flags: Optional[Dict[str, Any]] = None,
+    ) -> None:
         """Registra cada reunião processada — sucesso ou falha — para os KPIs do dashboard."""
         import uuid
         now = self._now()
         with sqlite3.connect(self.db_path) as conn:
             conn.execute(
                 """INSERT OR IGNORE INTO processing_log
-                   (id, event_id, event_title, processed_at, status, dry_run)
-                   VALUES (?, ?, ?, ?, ?, ?)""",
-                (str(uuid.uuid4()), event_id, event_title, now, status, int(dry_run)),
+                   (id, event_id, event_title, processed_at, status, dry_run, event_date)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (str(uuid.uuid4()), event_id, event_title, now, status, int(dry_run), event_date),
             )
             conn.commit()
 

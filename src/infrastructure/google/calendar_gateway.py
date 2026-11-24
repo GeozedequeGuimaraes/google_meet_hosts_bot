@@ -6,22 +6,27 @@ controlado por automação, clicava em cada card de evento e lia atributos
 data-eventid do DOM. Aqui, tudo é obtido com chamadas HTTP estruturadas.
 """
 
+import datetime
 import logging
 import re
+from zoneinfo import ZoneInfo
 
 logger = logging.getLogger(__name__)
 
 REGEX_EMAIL = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}")
 
 
-def listar_eventos_do_periodo(calendar_service, calendar_id, data_inicio, data_fim):
+def listar_eventos_do_periodo(calendar_service, calendar_id, data_inicio, data_fim, timezone: str = "America/Recife"):
     """Lista eventos de um intervalo de datas usando events().list().
 
-    Muito mais barato do que a v1, que reabria a visualizacao de cada dia
-    do mes no navegador e esperava a pagina renderizar antes de raspar o DOM.
+    Os limites são construídos no fuso configurado (não UTC hardcoded), evitando
+    que eventos agendados próximos à virada do dia local sejam ignorados.
     """
-    time_min = data_inicio.isoformat() + "T00:00:00Z"
-    time_max = data_fim.isoformat() + "T23:59:59Z"
+    tz = ZoneInfo(timezone)
+    dt_min = datetime.datetime(data_inicio.year, data_inicio.month, data_inicio.day, 0, 0, 0, tzinfo=tz)
+    dt_max = datetime.datetime(data_fim.year, data_fim.month, data_fim.day, 23, 59, 59, tzinfo=tz)
+    time_min = dt_min.isoformat()
+    time_max = dt_max.isoformat()
 
     eventos = []
     page_token = None

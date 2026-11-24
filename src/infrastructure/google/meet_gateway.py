@@ -25,8 +25,29 @@ testado contra a API real.
 
 import logging
 import re
+from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass
+class SpaceConfig:
+    """Descreve o que foi efetivamente configurado no space do Meet."""
+    acesso_aberto: bool = False
+    gravacao_automatica: bool = False
+    relatorio_presenca: bool = False
+
+    @property
+    def completa(self) -> bool:
+        return self.acesso_aberto and self.gravacao_automatica and self.relatorio_presenca
+
+    def to_dict(self) -> dict:
+        return {
+            "acesso_aberto": self.acesso_aberto,
+            "gravacao_automatica": self.gravacao_automatica,
+            "relatorio_presenca": self.relatorio_presenca,
+            "completa": self.completa,
+        }
 
 MEET_CODE_RE = re.compile(r"meet\.google\.com/([a-z0-9-]+)", re.IGNORECASE)
 
@@ -99,16 +120,16 @@ def resolver_nome_do_space_com_servico(meet_service, evento: dict) -> str:
     )
 
 
-def configurar_space(meet_service, space_name: str):
-    """Configura o space do Meet.
+def configurar_space(meet_service, space_name: str) -> SpaceConfig:
+    """Configura o space do Meet. Retorna SpaceConfig indicando o que foi aplicado.
 
-    Tenta primeiro o conjunto completo (accessType + attendanceReport + recording).
-    Se o Workspace não tiver essas funcionalidades (ex: Education Basic), cai para
-    só accessType=OPEN, que é o mínimo necessário para o bot funcionar.
+    Tenta primeiro a configuração completa (accessType + relatório + gravação).
+    Se o Workspace não suportar (Education Basic, por exemplo), aplica só accessType.
+    O chamador deve verificar `result.completa` para saber se gravação está ativa.
     """
     # Tentativa 1: configuração completa (Workspace Business/Education Plus)
     try:
-        return meet_service.spaces().patch(
+        meet_service.spaces().patch(
             name=space_name,
             updateMask=(
                 "config.accessType,"
@@ -125,22 +146,24 @@ def configurar_space(meet_service, space_name: str):
                 }
             },
         ).execute()
+        return SpaceConfig(acesso_aberto=True, gravacao_automatica=True, relatorio_presenca=True)
     except Exception as e:
         err = str(e)
         # 403 ou campo inválido = edição do Workspace não suporta; tenta só accessType
         if "403" not in err and "400" not in err and "Unknown name" not in err:
             raise
         logger.warning(
-            "Configuração completa indisponível para '%s' (%s). Aplicando só accessType.",
+            "Configuração completa indisponível para '%s' (%s). Aplicando só accessType=OPEN.",
             space_name, err,
         )
 
     # Tentativa 2: apenas accessType=OPEN (funciona em todas as edições)
-    return meet_service.spaces().patch(
+    meet_service.spaces().patch(
         name=space_name,
         updateMask="config.accessType",
         body={"config": {"accessType": "OPEN"}},
     ).execute()
+    return SpaceConfig(acesso_aberto=True, gravacao_automatica=False, relatorio_presenca=False)
 
 
 def criar_space(meet_service) -> dict:
@@ -168,7 +191,7 @@ def adicionar_coorganizador(meet_service, space_name: str, email: str):
     try:
         meet_service.spaces().members().create(
             parent=space_name,
-            body={"email": email, "role": "COHOST"},
+            body={"user": {"email": email}, "role": "COHOST"},
         ).execute()
         return True, "ok"
     except Exception as e:

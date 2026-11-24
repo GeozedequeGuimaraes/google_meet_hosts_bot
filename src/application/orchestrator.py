@@ -10,6 +10,7 @@ import datetime
 import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from threading import Lock
+from zoneinfo import ZoneInfo
 
 from src.shared.retry import with_backoff
 
@@ -23,7 +24,7 @@ from src.infrastructure.google.calendar_gateway import (
     adicionar_convidados_ao_evento,
     atualizar_cor_do_evento,
 )
-from src.infrastructure.google.meet_gateway import resolver_nome_do_space_com_servico, configurar_space, promover_convidados, criar_space
+from src.infrastructure.google.meet_gateway import resolver_nome_do_space_com_servico, configurar_space, promover_convidados, criar_space, SpaceConfig
 from src.infrastructure.google.calendar_gateway import substituir_conferencia_por_space_api
 from src.infrastructure.google.color_state import resolver_color_id_por_nome, STATUS_NOMES
 from src.infrastructure.google.gmail_gateway import enviar_relatorio
@@ -122,21 +123,35 @@ def processar_evento(calendar_service, meet_service, calendar_id, evento, cores_
     emails_atuais = {c["email"].lower() for c in convidados}
     novos_emails = [e for e in emails_da_descricao if e.lower() not in emails_atuais]
     if novos_emails:
-        evento = adicionar_convidados_ao_evento(calendar_service, calendar_id, event_id, evento, novos_emails)
+        if dry_run:
+            logger.info("[DRY RUN] Adicionaria à lista de convidados: %s", novos_emails)
+        else:
+            evento = adicionar_convidados_ao_evento(calendar_service, calendar_id, event_id, evento, novos_emails)
         for email in novos_emails:
             convidados.append({"nome": email.split("@")[0], "email": email})
 
     _resolver = with_backoff(max_attempts=3, base_delay=2.0)(resolver_nome_do_space_com_servico)
     _configurar = with_backoff(max_attempts=3, base_delay=2.0)(configurar_space)
 
+    # Data real do evento (início da aula) — usada para busca de gravações
+    _start = evento.get("start", {})
+    event_date: str = (_start.get("dateTime") or _start.get("date") or "")[:10]
+
     space_name = None
+    space_cfg: SpaceConfig = SpaceConfig()
     config_falhou = False
     try:
         space_name = _resolver(meet_service, evento)
         if dry_run:
             logger.info("[DRY RUN] Configuraria o Meet de '%s' (%s)", titulo, space_name)
         else:
-            _configurar(meet_service, space_name)
+            space_cfg = _configurar(meet_service, space_name)
+            if not space_cfg.completa:
+                logger.warning(
+                    "Configuração parcial para '%s': gravação=%s, presença=%s. "
+                    "Edição do Workspace pode não suportar esses recursos.",
+                    titulo, space_cfg.gravacao_automatica, space_cfg.relatorio_presenca,
+                )
     except Exception as e:
         err = str(e)
         is_permission = "403" in err or "PERMISSION_DENIED" in err
@@ -148,12 +163,9 @@ def processar_evento(calendar_service, meet_service, calendar_id, evento, cores_
                 novo_space = criar_space(meet_service)
                 space_name = novo_space["name"]
                 logger.info("Space API criado para '%s': %s (%s)", titulo, space_name, novo_space.get("meetingUri"))
-                try:
-                    substituir_conferencia_por_space_api(calendar_service, calendar_id, event_id, novo_space)
-                    logger.info("Conferência do evento '%s' atualizada para o novo space.", titulo)
-                except Exception as upd_err:
-                    logger.warning("Não foi possível atualizar conferência de '%s': %s", titulo, upd_err)
-                configurar_space(meet_service, space_name)
+                substituir_conferencia_por_space_api(calendar_service, calendar_id, event_id, novo_space)
+                logger.info("Conferência do evento '%s' atualizada para o novo space.", titulo)
+                space_cfg = configurar_space(meet_service, space_name)
                 config_falhou = False
                 logger.info("Fallback bem-sucedido para '%s' — usando space API %s.", titulo, space_name)
             except Exception as fallback_err:
@@ -180,14 +192,14 @@ def processar_evento(calendar_service, meet_service, calendar_id, evento, cores_
             if not dry_run:
                 atualizar_cor_do_evento(calendar_service, calendar_id, event_id, cores_id["falha_coorganizador_aviso"])
             if incident_store is not None:
-                incident_store.log_processing(event_id, titulo, "falha_configuracao", dry_run=dry_run)
+                incident_store.log_processing(event_id, titulo, "falha_configuracao", dry_run=dry_run, event_date=event_date)
             return {"status": "falha_configuracao", "titulo": titulo, "falhados": convidados}
 
     if not convidados:
         if not dry_run:
             atualizar_cor_do_evento(calendar_service, calendar_id, event_id, cores_id["sucesso_sem_coorganizador"])
         if incident_store is not None:
-            incident_store.log_processing(event_id, titulo, "sucesso_sem_coorganizador", dry_run=dry_run)
+            incident_store.log_processing(event_id, titulo, "sucesso_sem_coorganizador", dry_run=dry_run, event_date=event_date)
         return {"status": "sucesso_sem_coorganizador", "titulo": titulo, "falhados": []}
 
     if dry_run:
@@ -222,12 +234,17 @@ def processar_evento(calendar_service, meet_service, calendar_id, evento, cores_
         status = "sucesso_com_coorganizador"
 
     if incident_store is not None:
-        incident_store.log_processing(event_id, titulo, status, dry_run=dry_run)
-    return {"status": status, "titulo": titulo, "falhados": falhados}
+        incident_store.log_processing(
+            event_id, titulo, status, dry_run=dry_run,
+            event_date=event_date,
+            config_flags=space_cfg.to_dict() if not dry_run else None,
+        )
+    return {"status": status, "titulo": titulo, "falhados": falhados, "config": space_cfg.to_dict()}
 
 
 def rodar_bot(calendar_service, meet_service, gmail_service, config):
-    hoje = datetime.date.today()
+    tz = ZoneInfo(getattr(config, "timezone", "America/Recife"))
+    hoje = datetime.datetime.now(tz).date()
     data_inicio = hoje - datetime.timedelta(days=config.days_behind)
     data_fim = hoje + datetime.timedelta(days=config.days_ahead)
 
@@ -239,8 +256,11 @@ def rodar_bot(calendar_service, meet_service, gmail_service, config):
         google_chat_webhook_url=getattr(config, "google_chat_webhook_url", None),
     )
 
-    logger.info("Buscando eventos entre %s e %s", data_inicio, data_fim)
-    eventos = listar_eventos_do_periodo(calendar_service, config.calendar_id, data_inicio, data_fim)
+    logger.info("Buscando eventos entre %s e %s (fuso: %s)", data_inicio, data_fim, tz)
+    eventos = listar_eventos_do_periodo(
+        calendar_service, config.calendar_id, data_inicio, data_fim,
+        timezone=getattr(config, "timezone", "America/Recife"),
+    )
     logger.info("Encontrados %d eventos no periodo.", len(eventos))
 
     cores_id = {
@@ -301,6 +321,17 @@ def rodar_bot(calendar_service, meet_service, gmail_service, config):
             except Exception as exc:
                 titulo = futuros[futuro].get("summary", "Evento sem titulo")
                 logger.error("Erro inesperado ao processar '%s': %s", titulo, exc)
+                with _lock:
+                    eventos_com_falha.append(titulo)
+                if incident_store is not None:
+                    create_incident(
+                        store=incident_store,
+                        event_id=futuros[futuro].get("id", "unknown"),
+                        incident_type="MEET_SPACE_CONFIG_FAILED",
+                        summary=f"Erro inesperado ao processar '{titulo}'",
+                        severity="error",
+                        metadata={"title": titulo, "reason": str(exc)},
+                    )
                 continue
             if resultado["status"] == "falha_configuracao":
                 # Falha na configuração do Meet — problema técnico, não do e-mail do convidado.
