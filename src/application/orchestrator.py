@@ -29,6 +29,7 @@ from src.infrastructure.google.calendar_gateway import substituir_conferencia_po
 from src.infrastructure.google.color_state import resolver_color_id_por_nome, STATUS_NOMES
 from src.infrastructure.google.gmail_gateway import enviar_relatorio
 from src.application.incident_service import IncidentStore, create_incident
+from src.infrastructure.avamec.gateway import AvamecGateway, criar_gateway as criar_gateway_avamec
 from src.shared.notifications import (
     DiscordNotificationChannel,
     EmailNotificationChannel,
@@ -112,12 +113,24 @@ def _gerar_tags(incident_type: str, evento: dict, incidente: dict, user_email: s
     return tags
 
 
-def processar_evento(calendar_service, meet_service, calendar_id, evento, cores_id, incident_store=None, notification_router=None, dry_run=False):
+def processar_evento(calendar_service, meet_service, calendar_id, evento, cores_id, incident_store=None, notification_router=None, dry_run=False, avamec_gateway: "AvamecGateway | None" = None):
     event_id = evento["id"]
     titulo = evento.get("summary", "Evento sem titulo")
     logger.info("Processando evento: %s", titulo)
 
     convidados = obter_convidados(evento)
+
+    # ── Enriquecimento via AVAMEC ─────────────────────────────────────────────
+    avamec_info = avamec_gateway.buscar_evento(event_id) if avamec_gateway else None
+
+    if avamec_info and avamec_info.attendee_emails:
+        # Campo estruturado da plataforma tem prioridade sobre regex na descrição
+        emails_atuais_set = {c["email"].lower() for c in convidados}
+        for email in avamec_info.attendee_emails:
+            if email.lower() not in emails_atuais_set:
+                convidados.append({"nome": email.split("@")[0], "email": email})
+                emails_atuais_set.add(email.lower())
+        logger.info("AVAMEC forneceu %d e-mail(s) estruturado(s) para '%s'.", len(avamec_info.attendee_emails), titulo)
 
     emails_da_descricao = extrair_emails_da_descricao(evento)
     emails_atuais = {c["email"].lower() for c in convidados}
@@ -129,6 +142,14 @@ def processar_evento(calendar_service, meet_service, calendar_id, evento, cores_
             evento = adicionar_convidados_ao_evento(calendar_service, calendar_id, event_id, evento, novos_emails)
         for email in novos_emails:
             convidados.append({"nome": email.split("@")[0], "email": email})
+
+    # Se ainda sem co-host, usa o criador cadastrado no AVAMEC como fallback
+    if not convidados and avamec_info and avamec_info.creator_email:
+        logger.info(
+            "Sem co-host no evento '%s' — usando criador do AVAMEC: %s",
+            titulo, avamec_info.creator_email,
+        )
+        convidados.append({"nome": avamec_info.creator_nome, "email": avamec_info.creator_email})
 
     _resolver = with_backoff(max_attempts=3, base_delay=2.0)(resolver_nome_do_space_com_servico)
     _configurar = with_backoff(max_attempts=3, base_delay=2.0)(configurar_space)
@@ -243,6 +264,9 @@ def processar_evento(calendar_service, meet_service, calendar_id, evento, cores_
 
 
 def rodar_bot(calendar_service, meet_service, gmail_service, config):
+    avamec_gw = criar_gateway_avamec()
+    if avamec_gw:
+        logger.info("Integração AVAMEC ativa.")
     tz = ZoneInfo(getattr(config, "timezone", "America/Recife"))
     hoje = datetime.datetime.now(tz).date()
     data_inicio = hoje - datetime.timedelta(days=config.days_behind)
@@ -311,6 +335,7 @@ def rodar_bot(calendar_service, meet_service, gmail_service, config):
             incident_store=incident_store,
             notification_router=notification_router,
             dry_run=dry_run,
+            avamec_gateway=avamec_gw,
         )
 
     with ThreadPoolExecutor(max_workers=_MAX_WORKERS) as executor:

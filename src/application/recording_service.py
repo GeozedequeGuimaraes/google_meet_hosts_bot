@@ -198,7 +198,7 @@ def publicar_gravacao_na_plataforma(titulo_evento: str, link: str) -> bool:
 
 # ── Job periódico ──────────────────────────────────────────────────────────────
 
-def rodar_gravacoes(drive_service, gmail_service, config) -> None:
+def rodar_gravacoes(drive_service, gmail_service, config, avamec_gateway=None) -> None:
     """Job periódico agendado via recording_schedule.
 
     Usa event_date (data real da aula) para buscar a gravação no Drive.
@@ -245,6 +245,7 @@ def rodar_gravacoes(drive_service, gmail_service, config) -> None:
             event_id=row["event_id"],
             event_title=row["event_title"] or "Evento sem título",
             data=data_evento,
+            avamec_gateway=avamec_gateway,
         )
         if notificou:
             with sqlite3.connect(config.incidents_db_path) as conn:
@@ -255,7 +256,16 @@ def rodar_gravacoes(drive_service, gmail_service, config) -> None:
                 conn.commit()
 
 
-def _processar_gravacao(drive_service, store, router, event_id: str, event_title: str, data: datetime.date) -> bool:
+def _processar_gravacao(drive_service, store, router, event_id: str, event_title: str, data: datetime.date, avamec_gateway=None) -> bool:
+    # Verifica se a gravação já está publicada no AVAMEC antes de buscar no Drive
+    if avamec_gateway:
+        avamec_info = avamec_gateway.buscar_evento(event_id)
+        if avamec_info:
+            gravacao = avamec_gateway.verificar_gravacao(avamec_info.seminar_id)
+            if gravacao.publicada:
+                logger.info("Gravação de '%s' já publicada no AVAMEC. Pulando.", event_title)
+                return True
+
     arquivo = buscar_gravacao_no_drive(drive_service, event_title, data)
 
     if not arquivo:

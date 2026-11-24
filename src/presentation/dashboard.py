@@ -296,10 +296,11 @@ def _reiniciar_scheduler(base_config, settings):
             from src.shared.config import apply_db_settings
             from src.infrastructure.google.auth import construir_servicos
             from src.application.recording_service import rodar_gravacoes
+            from src.infrastructure.avamec.gateway import criar_gateway as _criar_avamec
             config = apply_db_settings(base_config, settings)
             _, _, gmail_svc, drive_svc = construir_servicos(config.credentials_path, config.token_path)
             def executar_gravacoes():
-                rodar_gravacoes(drive_svc, gmail_svc, apply_db_settings(base_config, settings))
+                rodar_gravacoes(drive_svc, gmail_svc, apply_db_settings(base_config, settings), avamec_gateway=_criar_avamec())
             jobs.append((horarios_rec, executar_gravacoes, "gravacoes"))
         if not jobs:
             return
