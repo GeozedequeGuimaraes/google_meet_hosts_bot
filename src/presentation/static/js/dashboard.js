@@ -49,7 +49,8 @@ const CONFIG_FIELDS = [
   { id: 'cfg-days-behind',  key: 'days_behind',             get: c => c.days_behind ?? 0,              set: v => parseInt(v, 10) || 0 },
   { id: 'cfg-calendar-id',  key: 'calendar_id',             get: c => c.calendar_id || '',             set: v => v.trim() || 'primary' },
   { id: 'cfg-report-email', key: 'report_email_override',   get: c => c.report_email_override || '',   set: v => v.trim() },
-  { id: 'cfg-discord',      key: 'discord_webhook_url',     get: c => c.discord_webhook_url || '',     set: v => v.trim() },
+  { id: 'cfg-discord',      key: 'discord_webhook_url',       get: c => c.discord_webhook_url || '',           set: v => v.trim() },
+  { id: 'cfg-drive-folder', key: 'drive_recordings_folder_id', get: c => c.drive_recordings_folder_id || '', set: v => v.trim() },
 ];
 
 /* ── Views ── */
@@ -63,6 +64,7 @@ const savedViews = [
 /* ── Roteamento por hash ── */
 const ROUTE_CONFIG     = 'ajustes';
 const ROUTE_CONNECTION = 'conexao';
+const ROUTE_MEMBERS    = 'membros';
 
 const navigate = id => { if (location.hash !== `#${id}`) location.hash = id; };
 
@@ -828,7 +830,7 @@ uploadBtn.addEventListener('click', async () => {
 const _bootRoute = currentRoute();
 const _bootView  = savedViews.find(v => v.id === _bootRoute);
 
-if (_bootRoute === ROUTE_CONFIG || _bootRoute === ROUTE_CONNECTION) {
+if (_bootRoute === ROUTE_CONFIG || _bootRoute === ROUTE_CONNECTION || _bootRoute === ROUTE_MEMBERS) {
   setFilters(savedViews[0].filters);
 } else {
   activeView = (_bootView || savedViews[0]).id;
@@ -864,6 +866,8 @@ loadIncidents()
       showConnectionPanel();
     } else if (_bootRoute === ROUTE_CONFIG) {
       showConfigPanel();
+    } else if (_bootRoute === ROUTE_MEMBERS) {
+      showMembersPanel();
     }
   })
   .catch(err => {
@@ -927,7 +931,6 @@ const _pollStatus = async () => {
 /* ── Members panel ── */
 const membersPanel  = document.getElementById('members-panel');
 const btnMembers    = document.getElementById('btn-members');
-const ROUTE_MEMBERS = 'membros';
 
 const _fmtAction = a => ({ login_ok: 'Entrou', login_fail: 'Falha', logout: 'Saiu' }[a] || a);
 

@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/css/dashboard.css?v=29" />
+    <link rel="stylesheet" href="/static/css/dashboard.css?v=30" />
   </head>
   <body>
     <div class="frame">
@@ -136,7 +136,7 @@
           <div class="cfg-section">
             <div class="cfg-section-info">
               <strong>Histórico de acesso</strong>
-              <p>Registro de quem entrou, quando e de onde. Apenas logins e logouts.</p>
+              <p>Registro de quem entrou e quando. Apenas logins e logouts.</p>
             </div>
             <div class="cfg-card" style="padding:0;overflow:hidden">
               <table class="members-table" id="access-log-table">
@@ -287,6 +287,11 @@
                   <b>E-mail para o relatório diário</b>
                   <input id="cfg-report-email" type="email" placeholder="equipe@vlab.ufpe.br" />
                   <span class="cfg-hint">Recebe o resumo de cada execução.</span>
+                </div>
+                <div class="cfg-field">
+                  <b>Pasta do Drive para gravações</b>
+                  <input id="cfg-drive-folder" type="text" placeholder="ID da pasta (da URL do Drive)" />
+                  <span class="cfg-hint">Quando preenchido, o bot move automaticamente cada gravação para essa pasta. O ID aparece na URL ao abrir a pasta: drive.google.com/drive/folders/<strong>ID_AQUI</strong>.</span>
                 </div>
               </div>
             </div>
@@ -509,6 +514,6 @@
       </main>
     </div>
 
-    <script src="/static/js/dashboard.js?v=16"></script>
+    <script src="/static/js/dashboard.js?v=18"></script>
   </body>
 </html>

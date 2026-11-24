@@ -13,6 +13,7 @@ EDITABLE_KEYS = {
     "webhook_url",
     "report_email_override",
     "calendar_id",
+    "drive_recordings_folder_id",
 }
 
 DEFAULTS: Dict[str, Any] = {
@@ -26,6 +27,7 @@ DEFAULTS: Dict[str, Any] = {
     "webhook_url": "",
     "report_email_override": "",
     "calendar_id": "primary",
+    "drive_recordings_folder_id": "",
 }
 
 

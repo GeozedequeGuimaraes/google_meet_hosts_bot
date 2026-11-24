@@ -27,6 +27,7 @@ class Config:
     recording_schedule: List[str] = field(default_factory=list)
     timezone: str = "America/Recife"
     dry_run: bool = False
+    drive_recordings_folder_id: str = ""
 
 
 def load_config(path="config.yaml"):
@@ -75,4 +76,5 @@ def apply_db_settings(config: "Config", settings: Dict[str, Any]) -> "Config":
         webhook_url=settings.get("webhook_url", config.webhook_url),
         report_email_override=settings.get("report_email_override", config.report_email_override),
         calendar_id=settings.get("calendar_id", config.calendar_id),
+        drive_recordings_folder_id=settings.get("drive_recordings_folder_id", config.drive_recordings_folder_id),
     )

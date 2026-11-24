@@ -177,6 +177,24 @@ def link_incorporacao(arquivo_drive: dict) -> Optional[str]:
     return f"https://drive.google.com/file/d/{file_id}/preview"
 
 
+def mover_para_pasta(drive_service, file_id: str, folder_id: str) -> bool:
+    """Move o arquivo para a pasta configurada, removendo-o da pasta atual."""
+    try:
+        meta = drive_service.files().get(fileId=file_id, fields="parents").execute()
+        parents_atuais = ",".join(meta.get("parents", []))
+        drive_service.files().update(
+            fileId=file_id,
+            addParents=folder_id,
+            removeParents=parents_atuais,
+            fields="id, parents",
+        ).execute()
+        logger.info("Gravação %s movida para pasta %s.", file_id, folder_id)
+        return True
+    except Exception as e:
+        logger.warning("Não foi possível mover gravação %s para pasta %s: %s", file_id, folder_id, e)
+        return False
+
+
 def publicar_gravacao_na_plataforma(titulo_evento: str, link: str) -> bool:
     """
     TODO — Publicação na plataforma AVAMEC.
@@ -246,6 +264,7 @@ def rodar_gravacoes(drive_service, gmail_service, config, avamec_gateway=None) -
             event_title=row["event_title"] or "Evento sem título",
             data=data_evento,
             avamec_gateway=avamec_gateway,
+            config=config,
         )
         if notificou:
             with sqlite3.connect(config.incidents_db_path) as conn:
@@ -256,7 +275,7 @@ def rodar_gravacoes(drive_service, gmail_service, config, avamec_gateway=None) -
                 conn.commit()
 
 
-def _processar_gravacao(drive_service, store, router, event_id: str, event_title: str, data: datetime.date, avamec_gateway=None) -> bool:
+def _processar_gravacao(drive_service, store, router, event_id: str, event_title: str, data: datetime.date, avamec_gateway=None, config=None) -> bool:
     # Verifica se a gravação já está publicada no AVAMEC antes de buscar no Drive
     if avamec_gateway:
         avamec_info = avamec_gateway.buscar_evento(event_id)
@@ -274,6 +293,10 @@ def _processar_gravacao(drive_service, store, router, event_id: str, event_title
 
     link = link_incorporacao(arquivo)
     logger.info("Gravação encontrada: %s → %s", arquivo.get("name"), link)
+
+    folder_id = getattr(config, "drive_recordings_folder_id", "")
+    if folder_id and arquivo.get("id"):
+        mover_para_pasta(drive_service, arquivo["id"], folder_id)
 
     for canal in router.channels:
         if hasattr(canal, "send_gravacao"):
