@@ -83,10 +83,13 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
-ADMIN_USERNAME=admin ADMIN_PASSWORD=suasenha uvicorn src.presentation.dashboard:app --reload
+cp .env.example .env
+# edita o .env com suas credenciais
+
+uvicorn src.presentation.dashboard:app --reload
 ```
 
-Abre `http://localhost:8000` e faz login com as credenciais que você definiu. Na aba **Conexão Google** faz o upload do `credentials.json` e clica em **Autorizar com o Google**. O fluxo OAuth do Google abre, você aprova e o token fica salvo. A partir daí o bot já consegue rodar.
+O projeto carrega o `.env` automaticamente. Abre `http://localhost:8000` e faz login com as credenciais que você definiu. Na aba **Conexão Google** faz o upload do `credentials.json` e clica em **Autorizar com o Google**. O fluxo OAuth do Google abre, você aprova e o token fica salvo. A partir daí o bot já consegue rodar.
 
 ---
 
@@ -136,14 +139,14 @@ Cola os valores nas variáveis `GOOGLE_CREDENTIALS_B64` e `GOOGLE_TOKEN_B64` nas
 
 ## Variáveis de ambiente
 
+O `.env.example` na raiz do projeto tem todas as variáveis com comentários. Copie para `.env` e preencha antes de rodar.
+
+**Bot e dashboard**
+
 | Variável | Padrão | O que faz |
 |---|---|---|
-| `ADMIN_USERNAME` | `admin` | Usuário do primeiro admin criado na inicialização |
+| `ADMIN_USERNAME` | `admin` | Usuário do primeiro admin |
 | `ADMIN_PASSWORD` | gerada automaticamente | Senha do primeiro admin |
-| `GOOGLE_CREDENTIALS_B64` | | `credentials.json` em base64 (produção) |
-| `GOOGLE_TOKEN_B64` | | `token.json` em base64 (produção) |
-| `CREDENTIALS_PATH` | `credentials.json` | Caminho pro credentials.json |
-| `TOKEN_PATH` | `token.json` | Caminho pro token.json |
 | `CALENDAR_ID` | `primary` | ID do calendário a monitorar |
 | `DAYS_AHEAD` | `1` | Quantos dias à frente o bot olha |
 | `DAYS_BEHIND` | `0` | Quantos dias atrás o bot olha |
@@ -151,6 +154,26 @@ Cola os valores nas variáveis `GOOGLE_CREDENTIALS_B64` e `GOOGLE_TOKEN_B64` nas
 | `DRY_RUN` | `false` | Simula sem modificar nada quando `true` |
 | `INCIDENTS_DB` | `data/incidents.db` | Caminho do banco SQLite |
 | `REPORT_EMAIL` | | E-mail que recebe relatório de falhas |
+
+**Google (produção)**
+
+| Variável | O que faz |
+|---|---|
+| `GOOGLE_CREDENTIALS_B64` | `credentials.json` em base64 |
+| `GOOGLE_TOKEN_B64` | `token.json` em base64 |
+| `CREDENTIALS_PATH` | Caminho local pro credentials.json |
+| `TOKEN_PATH` | Caminho local pro token.json |
+
+**Integração AVAMEC (opcional)**
+
+| Variável | Padrão | O que faz |
+|---|---|---|
+| `AVAMEC_DB_HOST` | | Endereço do banco MySQL — deixe vazio para desativar |
+| `AVAMEC_DB_PORT` | `3306` | Porta do banco |
+| `AVAMEC_DB_NAME` | `redu_database` | Nome do banco |
+| `AVAMEC_DB_USER` | | Usuário com permissão SELECT |
+| `AVAMEC_DB_PASSWORD` | | Senha do usuário |
+| `AVAMEC_DB_SSL_CA` | | Caminho para o certificado CA — recomendado em rede pública |
 
 ---
 
@@ -168,25 +191,50 @@ Espaços do Meet criados automaticamente pelo Calendar só podem ser configurado
 
 ---
 
-## O que ainda falta implementar
+## Integração com o banco AVAMEC
 
-Essas funcionalidades foram projetadas mas dependem de acesso ou informações que ainda não estão disponíveis.
+Quando configurada, a integração lê o banco MySQL do AVAMEC para enriquecer o processamento de cada reunião.
+
+**O que ela faz:**
+
+- Quando uma reunião não tem nenhum e-mail de co-host, busca o criador da reunião no banco e usa o e-mail dele automaticamente
+- Quando um e-mail de co-host falha por não ser Google, envia uma notificação diretamente ao criador da reunião com o título da sala e o e-mail que falhou, pedindo para informar um Gmail ou Google Workspace
+- Antes de buscar uma gravação no Drive, verifica se ela já foi publicada no AVAMEC para evitar reprocessamento
+
+A integração é opcional. Sem `AVAMEC_DB_HOST` configurado, o bot funciona normalmente como antes.
+
+**Testando localmente com o dump**
+
+```bash
+# Sobe o MySQL local
+docker compose -f docker-compose.avamec.yml up -d
+
+# Restaura o dump (aguarda ~20s o MySQL inicializar)
+docker compose -f docker-compose.avamec.yml exec -T db \
+  mysql -uroot -proot redu_database \
+  < /caminho/para/redu_backup.sql
+
+# No .env, preenche:
+# AVAMEC_DB_HOST=127.0.0.1
+# AVAMEC_DB_PORT=3307
+# AVAMEC_DB_USER=bot_readonly
+# AVAMEC_DB_PASSWORD=bot_readonly
+```
+
+**Em produção**
+
+Requer que o administrador do banco do AVAMEC crie um usuário somente leitura e libere o acesso ao IP do servidor onde o bot roda. Se a conexão for via rede pública, configure também o `AVAMEC_DB_SSL_CA` com o certificado do servidor.
+
+---
+
+## O que ainda falta implementar
 
 **Publicar gravações automaticamente no AVAMEC**
 
 Hoje o bot encontra a gravação no Drive e manda o link pelo Discord pra equipe publicar manualmente. O fluxo completo seria o bot publicar sozinho no lugar certo dentro do AVAMEC. Para isso é necessário:
 
-- Web Services API do Moodle habilitada na plataforma
-- Token de acesso com permissão de criação de recursos
-- Mapeamento entre o título do evento no Calendar e o ID do curso correspondente no Moodle
-
-**Notificar o professor dentro do AVAMEC quando o email do co-host é inválido**
-
-Quando o bot não consegue adicionar alguém como co-host porque o email não é Google, o incidente aparece no dashboard e a equipe fica sabendo pelo Discord. O ideal seria o próprio AVAMEC notificar o professor que criou o evento, sem depender de canal externo. Para isso é necessário um endpoint ou webhook do AVAMEC que o bot possa chamar com o identificador do evento e a mensagem a exibir.
-
-A mensagem que seria enviada é:
-
-> Não foi possível adicionar o seu e-mail como co-organizador da reunião no Google Meet. Isso ocorre porque o endereço informado não é vinculado a uma conta Google. Para que você possa acessar as opções de co-organização e gravação, informe um e-mail Gmail ou Google Workspace ao responsável pelo seu encontro.
+- Acesso de escrita ao banco do AVAMEC, ou Web Services API do Moodle habilitada
+- Mapeamento entre o título do evento no Calendar e o ID do curso correspondente
 
 **Mover gravações para uma pasta específica no Drive**
 
@@ -214,6 +262,8 @@ src/
       meet_gateway.py        # configuração de espaços e co-hosts
       gmail_gateway.py       # envio de e-mails
       color_state.py         # cores de status no Calendar
+    avamec/
+      gateway.py               # leitura do banco MySQL do AVAMEC
     persistence/
       incident_repository.py   # acesso ao banco de incidentes
       settings_repository.py   # configurações persistidas
