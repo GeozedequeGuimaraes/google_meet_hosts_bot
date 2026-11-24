@@ -97,11 +97,62 @@ def _m004_processing_log(conn: sqlite3.Connection) -> None:
     """)
 
 
+def _m005_users(conn: sqlite3.Connection) -> None:
+    """Tabela de usuários do dashboard com role e hash bcrypt."""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id          TEXT PRIMARY KEY,
+            username    TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL,
+            role        TEXT NOT NULL DEFAULT 'member',
+            is_active   INTEGER NOT NULL DEFAULT 1,
+            created_at  TEXT NOT NULL,
+            created_by  TEXT
+        )
+    """)
+    conn.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users (username)
+    """)
+
+
+def _m006_access_logs(conn: sqlite3.Connection) -> None:
+    """Log imutável de acessos ao dashboard — quem entrou, quando e de onde."""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS access_logs (
+            id         TEXT PRIMARY KEY,
+            user_id    TEXT,
+            username   TEXT NOT NULL,
+            ip         TEXT NOT NULL,
+            action     TEXT NOT NULL,
+            timestamp  TEXT NOT NULL
+        )
+    """)
+    conn.execute("""
+        CREATE INDEX IF NOT EXISTS idx_access_logs_timestamp
+        ON access_logs (timestamp DESC)
+    """)
+    conn.execute("""
+        CREATE INDEX IF NOT EXISTS idx_access_logs_user_id
+        ON access_logs (user_id)
+    """)
+
+
+def _m007_processing_log_event_date(conn: sqlite3.Connection) -> None:
+    """Adiciona event_date ao processing_log — data real do evento, não do processamento."""
+    try:
+        conn.execute("ALTER TABLE processing_log ADD COLUMN event_date TEXT")
+    except Exception:
+        pass  # coluna já existe em bancos antigos
+
+
 MIGRATIONS: List[Migration] = [
-    (1, "schema inicial",                      _m001_schema_inicial),
-    (2, "índice event_id+status em incidents", _m002_incidents_index_event_status),
-    (3, "índice last_seen em incidents",        _m003_incidents_index_last_seen),
-    (4, "log de processamento de reuniões",    _m004_processing_log),
+    (1, "schema inicial",                           _m001_schema_inicial),
+    (2, "índice event_id+status em incidents",      _m002_incidents_index_event_status),
+    (3, "índice last_seen em incidents",             _m003_incidents_index_last_seen),
+    (4, "log de processamento de reuniões",         _m004_processing_log),
+    (5, "tabela de usuários",                       _m005_users),
+    (6, "log de acessos ao dashboard",              _m006_access_logs),
+    (7, "event_date em processing_log",             _m007_processing_log_event_date),
 ]
 
 

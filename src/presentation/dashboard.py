@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import secrets
 import threading
@@ -7,11 +8,17 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile, status
+import bcrypt
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
+
+from src.infrastructure.persistence.user_repository import UserRepository
+from src.infrastructure.persistence.access_log_repository import AccessLogRepository
+
+_log = logging.getLogger(__name__)
 
 _HERE = Path(__file__).parent
 _STATIC_DIR = str(_HERE / "static")
@@ -303,6 +310,26 @@ def _reiniciar_scheduler(base_config, settings):
             logging.getLogger(__name__).error("Erro ao iniciar agendador: %s", e)
 
 
+def _bootstrap_admin(user_repo: UserRepository) -> None:
+    """Cria o primeiro admin se o banco ainda não tem nenhum usuário."""
+    if user_repo.count() > 0:
+        return
+    admin_user = os.getenv("ADMIN_USERNAME", "admin")
+    admin_pass = os.getenv("ADMIN_PASSWORD", "")
+    if not admin_pass:
+        admin_pass = secrets.token_urlsafe(14)
+        _log.warning(
+            "\n\n  *** PRIMEIRO ACESSO — GUARDE ESSA SENHA ***\n"
+            "  Usuário: %s\n"
+            "  Senha:   %s\n"
+            "  Ela não será exibida novamente.\n",
+            admin_user, admin_pass,
+        )
+    pw_hash = bcrypt.hashpw(admin_pass.encode(), bcrypt.gensalt()).decode()
+    user_repo.create(admin_user, pw_hash, "admin", created_by="system")
+    _log.info("Admin '%s' criado com sucesso.", admin_user)
+
+
 def create_app(
     *,
     store: Optional[IncidentStore] = None,
@@ -312,6 +339,16 @@ def create_app(
 
     from src.shared.config import load_config, apply_db_settings
     _base_config = load_config()
+
+    _user_repo = UserRepository(_db)
+    _access_log_repo = AccessLogRepository(_db)
+    _bootstrap_admin(_user_repo)
+
+    def _auth_configured() -> bool:
+        return _otp_mode() or _user_repo.count() > 0
+
+    def _get_ip(request: Request) -> str:
+        return request.client.host if request.client else "unknown"
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -366,23 +403,26 @@ def create_app(
             from urllib.parse import quote
             return RedirectResponse(f"/login?sent=1&email={quote(email_lower)}", status_code=303)
 
-        # ── Modo usuário/senha ───────────────────────────────────────────
+        # ── Modo usuário/senha (DB) ──────────────────────────────────────
         locked, remaining = _is_locked(ip)
         if locked:
             return _templates.TemplateResponse(request, "login.html", _login_ctx(error=False, lockout=True, lockout_minutes=remaining), status_code=429)
 
-        cfg_user = os.getenv("DASHBOARD_USERNAME", "")
-        cfg_pass = os.getenv("DASHBOARD_PASSWORD", "")
-        ok = (cfg_user and cfg_pass
-              and secrets.compare_digest(username, cfg_user)
-              and secrets.compare_digest(password, cfg_pass))
-
-        if ok:
+        user = _user_repo.get_by_username(username.strip())
+        if (
+            user is not None
+            and user.is_active
+            and bcrypt.checkpw(password.encode(), user.password_hash.encode())
+        ):
             _clear_attempts(ip)
+            _access_log_repo.log(user.username, ip, "login_ok", user.id)
             request.session["authenticated"] = True
-            request.session["username"] = username
+            request.session["username"] = user.username
+            request.session["user_id"] = user.id
+            request.session["role"] = user.role
             return RedirectResponse("/", status_code=302)
 
+        _access_log_repo.log(username.strip() or "?", ip, "login_fail")
         _record_failed(ip)
         locked, remaining = _is_locked(ip)
         return _templates.TemplateResponse(request, "login.html", _login_ctx(
@@ -405,6 +445,11 @@ def create_app(
 
     @app.get("/logout")
     def logout(request: Request):
+        user_id = request.session.get("user_id")
+        username = request.session.get("username", "?")
+        ip = _get_ip(request)
+        if username != "anonymous":
+            _access_log_repo.log(username, ip, "logout", user_id)
         request.session.clear()
         return RedirectResponse("/login", status_code=302)
 
@@ -417,6 +462,10 @@ def create_app(
             raise HTTPException(status_code=401, detail="Não autenticado.")
         return request.session.get("username", "user")
 
+    def _require_admin(request: Request, user: str = Depends(_auth)):
+        if request.session.get("role") != "admin" and user != "anonymous":
+            raise HTTPException(status_code=403, detail="Acesso restrito ao administrador.")
+
     @app.get("/")
     def index(request: Request):
         if _auth_configured() and not request.session.get("authenticated"):
@@ -426,6 +475,94 @@ def create_app(
     @app.get("/health")
     def health():
         return {"status": "ok"}
+
+    @app.get("/me")
+    def me(request: Request, user: str = Depends(_auth)):
+        return {
+            "username": user,
+            "role": request.session.get("role", "member"),
+        }
+
+    # ── Admin: usuários ───────────────────────────────────────────────────
+
+    @app.get("/admin/users")
+    def admin_list_users(_=Depends(_require_admin)):
+        users = _user_repo.list_all()
+        return [
+            {
+                "id": u.id,
+                "username": u.username,
+                "role": u.role,
+                "is_active": u.is_active,
+                "created_at": u.created_at,
+                "created_by": u.created_by,
+            }
+            for u in users
+        ]
+
+    @app.post("/admin/users", status_code=201)
+    async def admin_create_user(request: Request, _=Depends(_require_admin)):
+        body = await request.json()
+        username = (body.get("username") or "").strip()
+        password = (body.get("password") or "").strip()
+        role = body.get("role", "member")
+        if not username or not password:
+            raise HTTPException(400, "username e password são obrigatórios.")
+        if role not in ("admin", "member"):
+            raise HTTPException(400, "role deve ser 'admin' ou 'member'.")
+        if _user_repo.get_by_username(username):
+            raise HTTPException(409, "Usuário já existe.")
+        pw_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+        created_by = request.session.get("username")
+        user = _user_repo.create(username, pw_hash, role, created_by=created_by)
+        return {"id": user.id, "username": user.username, "role": user.role}
+
+    @app.patch("/admin/users/{user_id}/deactivate")
+    def admin_deactivate_user(user_id: str, request: Request, _=Depends(_require_admin)):
+        if user_id == request.session.get("user_id"):
+            raise HTTPException(400, "Você não pode desativar sua própria conta.")
+        user = _user_repo.get_by_id(user_id)
+        if not user:
+            raise HTTPException(404, "Usuário não encontrado.")
+        _user_repo.set_active(user_id, False)
+        return {"ok": True}
+
+    @app.patch("/admin/users/{user_id}/activate")
+    def admin_activate_user(user_id: str, _=Depends(_require_admin)):
+        user = _user_repo.get_by_id(user_id)
+        if not user:
+            raise HTTPException(404, "Usuário não encontrado.")
+        _user_repo.set_active(user_id, True)
+        return {"ok": True}
+
+    @app.patch("/admin/users/{user_id}/password")
+    async def admin_reset_password(user_id: str, request: Request, _=Depends(_require_admin)):
+        body = await request.json()
+        password = (body.get("password") or "").strip()
+        if not password:
+            raise HTTPException(400, "password é obrigatório.")
+        user = _user_repo.get_by_id(user_id)
+        if not user:
+            raise HTTPException(404, "Usuário não encontrado.")
+        new_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+        _user_repo.update_password(user_id, new_hash)
+        return {"ok": True}
+
+    # ── Admin: histórico de acesso ────────────────────────────────────────
+
+    @app.get("/admin/access-logs")
+    def admin_access_logs(_=Depends(_require_admin)):
+        entries = _access_log_repo.list_all(limit=500)
+        return [
+            {
+                "id": e.id,
+                "username": e.username,
+                "ip": e.ip,
+                "action": e.action,
+                "timestamp": e.timestamp,
+            }
+            for e in entries
+        ]
 
     # ── Incidentes ────────────────────────────────────────────────────────
 

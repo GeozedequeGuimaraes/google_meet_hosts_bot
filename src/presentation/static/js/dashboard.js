@@ -642,6 +642,7 @@ const postAction = (id, action, button) => {
 const showConfigPanel = () => {
   incidentsPanel.hidden  = true;
   connectionPanel.hidden = true;
+  if (membersPanel) membersPanel.hidden = true;
   configPanel.hidden     = false;
   clearNavActive();
   btnConfig.classList.add('active');
@@ -679,6 +680,7 @@ const refreshConnectionStatus = async () => {
 const showConnectionPanel = () => {
   incidentsPanel.hidden  = true;
   configPanel.hidden     = true;
+  if (membersPanel) membersPanel.hidden = true;
   connectionPanel.hidden = false;
   clearNavActive();
   btnConnection.classList.add('active');
@@ -756,10 +758,13 @@ window.addEventListener('hashchange', () => {
     showConfigPanel();
   } else if (route === ROUTE_CONNECTION) {
     showConnectionPanel();
+  } else if (route === ROUTE_MEMBERS) {
+    showMembersPanel();
   } else {
     const view = savedViews.find(v => v.id === route) || savedViews[0];
     configPanel.hidden     = true;
     connectionPanel.hidden = true;
+    if (membersPanel) membersPanel.hidden = true;
     incidentsPanel.hidden  = false;
     clearNavActive();
     activeView = view.id;
@@ -918,6 +923,138 @@ const _pollStatus = async () => {
     }
   } catch { /* ignora falha de polling */ }
 };
+
+/* ── Members panel ── */
+const membersPanel  = document.getElementById('members-panel');
+const btnMembers    = document.getElementById('btn-members');
+const ROUTE_MEMBERS = 'membros';
+
+const _fmtAction = a => ({ login_ok: 'Entrou', login_fail: 'Falha', logout: 'Saiu' }[a] || a);
+
+const loadMembers = async () => {
+  const [usersRes, logsRes] = await Promise.all([
+    fetch('/admin/users'),
+    fetch('/admin/access-logs'),
+  ]);
+  if (!usersRes.ok || !logsRes.ok) return;
+  const users = await usersRes.json();
+  const logs  = await logsRes.json();
+
+  const tbody = document.getElementById('members-tbody');
+  tbody.replaceChildren();
+  users.forEach(u => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><strong>${u.username}</strong></td>
+      <td><span class="role-badge ${u.role}">${u.role === 'admin' ? 'Admin' : 'Membro'}</span></td>
+      <td>${formatDatetime(u.created_at)}</td>
+      <td><span class="status-badge ${u.is_active ? 'active' : 'inactive'}">${u.is_active ? 'Ativo' : 'Inativo'}</span></td>
+      <td></td>`;
+    const actionCell = tr.querySelector('td:last-child');
+    if (u.role !== 'admin') {
+      const btn = createButton(
+        u.is_active ? 'Desativar' : 'Ativar',
+        'button secondary',
+        async () => {
+          const url = `/admin/users/${u.id}/${u.is_active ? 'deactivate' : 'activate'}`;
+          const res = await fetch(url, { method: 'PATCH' });
+          if (res.ok) loadMembers();
+        }
+      );
+      btn.style.fontSize = '0.75rem';
+      btn.style.padding  = '3px 10px';
+      actionCell.appendChild(btn);
+    }
+    tbody.appendChild(tr);
+  });
+
+  const logTbody = document.getElementById('access-log-tbody');
+  logTbody.replaceChildren();
+  logs.forEach(e => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><strong>${e.username}</strong></td>
+      <td><span class="action-label ${e.action}">${_fmtAction(e.action)}</span></td>
+      <td>${formatDatetime(e.timestamp)}</td>`;
+    logTbody.appendChild(tr);
+  });
+};
+
+const showMembersPanel = () => {
+  incidentsPanel.hidden  = true;
+  configPanel.hidden     = true;
+  connectionPanel.hidden = true;
+  if (membersPanel) membersPanel.hidden = false;
+  clearNavActive();
+  if (btnMembers) btnMembers.classList.add('active');
+  navigate(ROUTE_MEMBERS);
+  loadMembers();
+};
+
+if (btnMembers) btnMembers.addEventListener('click', showMembersPanel);
+
+document.getElementById('btn-create-member')?.addEventListener('click', async () => {
+  const username = document.getElementById('new-member-username').value.trim();
+  const password = document.getElementById('new-member-password').value.trim();
+  const role     = document.getElementById('new-member-role').value;
+  const feedback = document.getElementById('members-form-feedback');
+  if (!username || !password) {
+    feedback.textContent = 'Preencha usuário e senha.';
+    feedback.style.color = 'var(--danger)';
+    feedback.style.display = 'block';
+    return;
+  }
+  const res = await fetch('/admin/users', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password, role }),
+  });
+  if (res.ok) {
+    document.getElementById('new-member-username').value = '';
+    document.getElementById('new-member-password').value = '';
+    feedback.textContent = `Acesso "${username}" criado com sucesso.`;
+    feedback.style.color = 'var(--ok)';
+    feedback.style.display = 'block';
+    setTimeout(() => { feedback.style.display = 'none'; }, 3000);
+    loadMembers();
+  } else {
+    const err = await res.json().catch(() => ({}));
+    feedback.textContent = err.detail || 'Erro ao criar acesso.';
+    feedback.style.color = 'var(--danger)';
+    feedback.style.display = 'block';
+  }
+});
+
+/* ── User menu ── */
+const userTrigger  = document.getElementById('user-menu-trigger');
+const userDropdown = document.getElementById('user-dropdown');
+const userDropName = document.getElementById('user-dropdown-name');
+
+fetch('/me').then(r => r.ok ? r.json() : null).then(data => {
+  if (!data) return;
+  const name = data.username || '';
+  if (userDropName) userDropName.textContent = name;
+  const nameEl   = document.getElementById('user-name');
+  const avatarEl = document.getElementById('user-avatar');
+  if (nameEl)   nameEl.textContent   = name;
+  if (avatarEl) avatarEl.textContent = name.charAt(0).toUpperCase() || '?';
+
+  if (data.role === 'admin') {
+    const adminBlock = document.getElementById('nav-admin-block');
+    if (adminBlock) adminBlock.hidden = false;
+  }
+}).catch(() => {});
+
+userTrigger?.addEventListener('click', e => {
+  e.stopPropagation();
+  const open = !userDropdown.hidden;
+  userDropdown.hidden = open;
+  userTrigger.setAttribute('aria-expanded', String(!open));
+});
+
+document.addEventListener('click', () => {
+  if (userDropdown) { userDropdown.hidden = true; userTrigger?.setAttribute('aria-expanded', 'false'); }
+});
 
 runBtn.addEventListener('click', async () => {
   _setRunUI('running', 'Iniciando…');
