@@ -30,7 +30,7 @@ from src.infrastructure.google.color_state import resolver_color_id_por_nome, ST
 from src.infrastructure.google.gmail_gateway import enviar_relatorio, enviar_email_coorganizador
 from src.application.incident_service import IncidentStore, create_incident
 from src.infrastructure.avamec.gateway import (
-    AvamecGateway, ConfiguracaoError, ConexaoError,
+    AvamecGateway, ConfiguracaoError, ConexaoError, ConsultaError,
     criar_gateway as criar_gateway_avamec,
 )
 from src.shared.notifications import (
@@ -128,7 +128,7 @@ def processar_evento(calendar_service, meet_service, calendar_id, evento, cores_
     if avamec_gateway:
         try:
             avamec_info = avamec_gateway.buscar_evento(event_id)
-        except ConexaoError as e:
+        except (ConexaoError, ConsultaError) as e:
             logger.error("AVAMEC indisponível para evento '%s': %s. Prosseguindo sem enriquecimento.", titulo, e)
 
     if avamec_info and avamec_info.attendee_emails:
@@ -257,10 +257,13 @@ def processar_evento(calendar_service, meet_service, calendar_id, evento, cores_
                 if notification_router is not None:
                     notification_router.send(incidente)
 
-                # Notifica o criador da reunião (via AVAMEC) quando o e-mail não é Google
+                # Notifica o criador só quando o domínio é claramente não-Google
+                # (hotmail, outlook, yahoo…). Domínios institucionais (ex: ufpe.br)
+                # podem usar Google Workspace — a falha nesses casos é de permissão,
+                # não de conta inválida, então não avisamos o criador.
                 _dominio = email_falhou.split("@")[-1].lower() if "@" in email_falhou else ""
-                _nao_google = _dominio and _dominio not in {"gmail.com", "googlemail.com"} and not _dominio.endswith(".gapps.com")
-                if _nao_google and avamec_info and avamec_info.creator_email and gmail_service:
+                _email_externo = _dominio in _DOMINIOS_EXTERNOS
+                if _email_externo and avamec_info and avamec_info.creator_email and gmail_service:
                     if not dry_run:
                         enviar_email_coorganizador(
                             gmail_service,

@@ -25,6 +25,7 @@ class SettingsRequest(BaseModel):
     discord_webhook_url: str = ""
     google_chat_webhook_url: str = ""
     webhook_url: str = ""
+    drive_recordings_folder_id: str = ""
 
     @field_validator("schedule", "recording_schedule")
     @classmethod

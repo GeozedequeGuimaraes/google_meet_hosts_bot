@@ -4,6 +4,7 @@ token.json
 
 # Configuração local (sensível)
 config.yaml
+.env
 
 # Dados de runtime
 data/
