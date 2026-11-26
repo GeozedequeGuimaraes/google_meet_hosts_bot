@@ -250,9 +250,14 @@ h1 { margin: 0; font-size: 1.82rem; letter-spacing: -0.035em; font-weight: 650; 
   border: 1px solid #d8dbd3;
   border-radius: 999px;
   background: #fff;
-  padding: 0 10px;
+  padding: 0 28px 0 12px;
   color: var(--ink-2);
   font-size: 0.72rem;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11' viewBox='0 0 24 24' fill='none' stroke='%238a94a3' stroke-width='2.5'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  cursor: pointer;
 }
 .ring-wrap { display: grid; place-items: center; margin: 8px 0 16px; }
 .ring {
@@ -306,7 +311,9 @@ th {
   font-weight: 600;
 }
 tbody tr { cursor: pointer; }
-tbody tr:hover { background: #fafbf7; }
+tbody tr:hover { background: #f6f7f9; }
+.members-table tbody tr { cursor: default; }
+.members-table tbody tr:hover { background: transparent; }
 .summary-cell { max-width: 330px; color: var(--ink-2); }
 .td-date { white-space: nowrap; color: var(--muted); font-size: 0.78rem; }
 
@@ -726,8 +733,8 @@ a.button { display: inline-flex; align-items: center; }
   font-size: 0.82rem;
   color: var(--ink-2);
   background: var(--soft);
-  border-radius: 8px;
-  border-left: 3px solid #e0a0a0;
+  border-radius: 0 8px 8px 0;
+  border-left: 3px solid var(--danger);
 }
 .conn-banner-dot {
   width: 7px; height: 7px; border-radius: 50%;
@@ -810,7 +817,7 @@ select.input {
 }
 .members-table td { padding: 11px 20px; border-bottom: 1px solid var(--line); color: var(--ink-2); vertical-align: middle; }
 .members-table tr:last-child td { border-bottom: none; }
-.members-table tr:hover td { background: var(--soft); }
+.members-table tr:hover td { background: transparent; }
 .role-badge {
   display: inline-flex; align-items: center;
   font-size: 0.72rem; font-weight: 600; padding: 2px 10px;

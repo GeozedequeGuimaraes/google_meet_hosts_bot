@@ -947,32 +947,47 @@ const loadMembers = async () => {
   tbody.replaceChildren();
   users.forEach(u => {
     const tr = document.createElement('tr');
-    tr.innerHTML = `
-      <td><strong>${u.username}</strong></td>
-      <td><span class="role-badge ${u.role}">${u.role === 'admin' ? 'Admin' : 'Membro'}</span></td>
-      <td>${formatDatetime(u.created_at)}</td>
-      <td><span class="status-badge ${u.is_active ? 'active' : 'inactive'}">${u.is_active ? 'Ativo' : 'Inativo'}</span></td>
-      <td></td>`;
-    const actionCell = tr.querySelector('td:last-child');
-    actionCell.style.display = 'flex';
-    actionCell.style.gap = '6px';
+
+    const tdUser = document.createElement('td');
+    const strong = document.createElement('strong');
+    strong.textContent = u.username;
+    tdUser.appendChild(strong);
+
+    const tdRole = document.createElement('td');
+    const roleSpan = document.createElement('span');
+    roleSpan.className = `role-badge ${u.role}`;
+    roleSpan.textContent = u.role === 'admin' ? 'Admin' : 'Membro';
+    tdRole.appendChild(roleSpan);
+
+    const tdDate = document.createElement('td');
+    tdDate.textContent = formatDatetime(u.created_at);
+
+    const tdStatus = document.createElement('td');
+    const statusSpan = document.createElement('span');
+    statusSpan.className = `status-badge ${u.is_active ? 'active' : 'inactive'}`;
+    statusSpan.textContent = u.is_active ? 'Ativo' : 'Inativo';
+    tdStatus.appendChild(statusSpan);
+
+    const actionCell = document.createElement('td');
+    tr.append(tdUser, tdRole, tdDate, tdStatus, actionCell);
 
     if (u.role !== 'admin') {
+      const wrap = document.createElement('div');
+      wrap.style.display = 'flex';
+      wrap.style.gap     = '6px';
+
       const btnToggle = createButton(
         u.is_active ? 'Desativar' : 'Ativar',
         'button secondary',
         async () => {
-          const url = `/admin/users/${u.id}/${u.is_active ? 'deactivate' : 'activate'}`;
-          const res = await fetch(url, { method: 'PATCH' });
+          const res = await fetch(`/admin/users/${u.id}/${u.is_active ? 'deactivate' : 'activate'}`, { method: 'PATCH' });
           if (res.ok) loadMembers();
         }
       );
       btnToggle.style.fontSize = '0.75rem';
       btnToggle.style.padding  = '3px 10px';
-      actionCell.appendChild(btnToggle);
-    }
+      wrap.appendChild(btnToggle);
 
-    if (u.role !== 'admin') {
       const btnDelete = createButton('Excluir', 'button secondary', async () => {
         if (!confirm(`Excluir o acesso de "${u.username}" permanentemente?`)) return;
         const res = await fetch(`/admin/users/${u.id}`, { method: 'DELETE' });
@@ -983,11 +998,17 @@ const loadMembers = async () => {
           alert(err.detail || 'Não foi possível excluir.');
         }
       });
-      btnDelete.style.fontSize    = '0.75rem';
-      btnDelete.style.padding     = '3px 10px';
-      btnDelete.style.color       = 'var(--danger)';
-      btnDelete.style.borderColor = 'var(--danger)';
-      actionCell.appendChild(btnDelete);
+      btnDelete.className = '';
+      btnDelete.style.cssText = `
+        background: none; border: none; padding: 3px 6px;
+        font-size: 0.75rem; font-weight: 500; cursor: pointer;
+        color: var(--muted); transition: color 0.15s;
+      `;
+      btnDelete.onmouseenter = () => { btnDelete.style.color = 'var(--danger)'; };
+      btnDelete.onmouseleave = () => { btnDelete.style.color = 'var(--muted)'; };
+      wrap.appendChild(btnDelete);
+
+      actionCell.appendChild(wrap);
     }
     tbody.appendChild(tr);
   });
@@ -996,10 +1017,22 @@ const loadMembers = async () => {
   logTbody.replaceChildren();
   logs.forEach(e => {
     const tr = document.createElement('tr');
-    tr.innerHTML = `
-      <td><strong>${e.username}</strong></td>
-      <td><span class="action-label ${e.action}">${_fmtAction(e.action)}</span></td>
-      <td>${formatDatetime(e.timestamp)}</td>`;
+
+    const tdUser = document.createElement('td');
+    const strong = document.createElement('strong');
+    strong.textContent = e.username;
+    tdUser.appendChild(strong);
+
+    const tdAction = document.createElement('td');
+    const actionSpan = document.createElement('span');
+    actionSpan.className = `action-label ${e.action}`;
+    actionSpan.textContent = _fmtAction(e.action);
+    tdAction.appendChild(actionSpan);
+
+    const tdDate = document.createElement('td');
+    tdDate.textContent = formatDatetime(e.timestamp);
+
+    tr.append(tdUser, tdAction, tdDate);
     logTbody.appendChild(tr);
   });
 };
