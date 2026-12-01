@@ -49,7 +49,7 @@ Depois de entrar como admin, vai até a aba **Membros** na barra lateral pra cri
 
 O bot precisa de uma conta Google com acesso ao Calendar, Meet, Gmail e Drive, e de um projeto no Google Cloud Console.
 
-Entra no [console.cloud.google.com](https://console.cloud.google.com), cria um projeto novo e habilita essas quatro APIs: Google Calendar API, Google Meet API, Gmail API e Google Drive API.
+Entra no [console.cloud.google.com](https://console.cloud.google.com) e cria um projeto novo. Com o projeto selecionado, vai em **APIs & Services > Library** e habilita uma por uma: Google Calendar API, Google Meet API, Gmail API e Google Drive API.
 
 Depois vai em **APIs & Services > Credentials**, cria uma credencial **OAuth 2.0 Client ID** do tipo **Web application** e em "Authorized redirect URIs" coloca a URL do servidor com o caminho `/setup/callback`. Rodando local, adiciona `http://localhost:8000/setup/callback`.
 
