@@ -33,7 +33,7 @@ O dashboard tem dois perfis: **admin** e **membro**. O admin cria e desativa ace
 
 **Primeiro acesso**
 
-Na primeira vez que o servidor sobe, ele cria o usuário admin automaticamente. Se as variáveis `ADMIN_USERNAME` e `ADMIN_PASSWORD` estiverem configuradas, usa elas. Se não estiverem, gera uma senha aleatória e imprime no log — essa é a única vez que ela aparece.
+Na primeira vez que o servidor sobe, ele cria o usuário admin automaticamente. Se as variáveis `ADMIN_USERNAME` e `ADMIN_PASSWORD` estiverem configuradas, usa elas. Se não estiverem, gera uma senha aleatória e imprime no log. Essa é a única vez que ela aparece.
 
 ```
 *** PRIMEIRO ACESSO — GUARDE ESSA SENHA ***
@@ -55,7 +55,7 @@ Depois vai em **APIs & Services > Credentials**, cria uma credencial **OAuth 2.0
 
 Baixa o JSON gerado. Esse é o `credentials.json` que o bot vai usar.
 
-O bot autentica com OAuth de usuário — ele age como se fosse uma pessoa. Essa pessoa precisa ter acesso aos eventos do Calendar que o bot vai processar. O mais simples é usar a conta que cria os eventos, ou uma conta que esteja como organizadora deles.
+O bot autentica com OAuth de usuário, agindo como se fosse uma pessoa. Essa pessoa precisa ter acesso aos eventos do Calendar que o bot vai processar. O mais simples é usar a conta que cria os eventos, ou uma conta que esteja como organizadora deles.
 
 ---
 
@@ -78,7 +78,7 @@ O projeto carrega o `.env` automaticamente. Abre `http://localhost:8000`, faz lo
 
 ## Verificando se está funcionando
 
-Antes de colocar em operação, vale confirmar que o bot realmente consegue adicionar co-hosts — isso depende da edição do Google Workspace da instituição.
+Antes de colocar em operação, vale confirmar que o bot realmente consegue adicionar co-hosts. Isso depende da edição do Google Workspace da instituição.
 
 1. Cria um evento de teste no Calendar com Google Meet
 2. Adiciona um segundo email Google como convidado
@@ -97,7 +97,7 @@ print(rodar_bot(cal, meet, gmail, config))
 ```
 
 4. Entra na reunião Meet pelo segundo email
-5. Clica nos três pontos do participante — se aparecer **"Remover como co-organizador"** ou ele já estiver com o badge, está funcionando
+5. Clica nos três pontos do participante. Se aparecer **"Remover como co-organizador"** ou ele já estiver com o badge, está funcionando
 
 Um erro 403 no log significa que a conta não tem permissão pra gerenciar esse espaço do Meet, geralmente porque a edição do Workspace não inclui esse recurso.
 
@@ -116,7 +116,7 @@ base64 -i token.json | tr -d '\n'
 
 Cola os valores nas variáveis `GOOGLE_CREDENTIALS_B64` e `GOOGLE_TOKEN_B64` em **Settings > Environment**.
 
-O plano gratuito do Render tem filesystem efêmero — o banco SQLite some a cada deploy. Para manter o histórico, adiciona um Persistent Disk e aponta `INCIDENTS_DB` para o caminho dentro dele. Para produção de verdade, o ideal é migrar para PostgreSQL.
+O plano gratuito do Render tem filesystem efêmero, então o banco SQLite some a cada deploy. Para manter o histórico, adiciona um Persistent Disk e aponta `INCIDENTS_DB` para o caminho dentro dele. Para produção de verdade, o ideal é migrar para PostgreSQL.
 
 ---
 
@@ -130,8 +130,8 @@ O `.env.example` na raiz tem todas as variáveis com comentários. Copia para `.
 |---|---|---|
 | `ADMIN_USERNAME` | `admin` | Usuário do primeiro admin |
 | `ADMIN_PASSWORD` | gerada automaticamente | Senha do primeiro admin |
-| `SESSION_SECRET` | gerada automaticamente | Chave de sessão — defina um valor fixo em produção para não invalidar sessões a cada reinício |
-| `DASHBOARD_ALLOWED_EMAILS` | | Emails autorizados separados por vírgula — quando preenchido ativa o modo OTP no lugar de senha |
+| `SESSION_SECRET` | gerada automaticamente | Chave de sessão. Defina um valor fixo em produção para não invalidar sessões a cada reinício |
+| `DASHBOARD_ALLOWED_EMAILS` | | Emails autorizados separados por vírgula. Quando preenchido ativa o modo OTP no lugar de senha |
 | `CALENDAR_ID` | `primary` | ID do calendário a monitorar |
 | `DAYS_AHEAD` | `1` | Quantos dias à frente o bot olha |
 | `DAYS_BEHIND` | `0` | Quantos dias atrás o bot olha |
@@ -153,18 +153,18 @@ O `.env.example` na raiz tem todas as variáveis com comentários. Copia para `.
 
 | Variável | Padrão | O que faz |
 |---|---|---|
-| `AVAMEC_DB_HOST` | | Endereço do banco MySQL — deixe vazio para desativar |
+| `AVAMEC_DB_HOST` | | Endereço do banco MySQL. Deixe vazio para desativar |
 | `AVAMEC_DB_PORT` | `3306` | Porta do banco |
 | `AVAMEC_DB_NAME` | `redu_database` | Nome do banco |
 | `AVAMEC_DB_USER` | | Usuário com permissão SELECT |
 | `AVAMEC_DB_PASSWORD` | | Senha do usuário |
-| `AVAMEC_DB_SSL_CA` | | Caminho para o certificado CA — recomendado em rede pública |
+| `AVAMEC_DB_SSL_CA` | | Caminho para o certificado CA, recomendado em rede pública |
 
 ---
 
 ## Co-organizadores
 
-O bot verifica dois lugares no evento pra encontrar quem deve ser co-host: a lista de convidados do Calendar e a descrição do evento. O formato da descrição é livre — ele extrai qualquer endereço de email que encontrar no texto. Emails encontrados na descrição que ainda não estão como convidados são adicionados ao evento antes de serem promovidos a co-host.
+O bot verifica dois lugares no evento pra encontrar quem deve ser co-host: a lista de convidados do Calendar e a descrição do evento. O formato da descrição é livre, ele extrai qualquer endereço de email que encontrar no texto. Emails encontrados na descrição que ainda não estão como convidados são adicionados ao evento antes de serem promovidos a co-host.
 
 ---
 
@@ -178,7 +178,7 @@ Espaços do Meet criados automaticamente pelo Calendar só podem ser configurado
 
 Quando configurada, a integração lê o banco MySQL do AVAMEC pra enriquecer o processamento de cada reunião. Quando uma reunião não tem co-host, ela busca o criador da reunião no banco e usa o email dele. Quando um email de co-host falha por não ser Google, envia uma notificação diretamente ao criador. Antes de buscar uma gravação no Drive, verifica se ela já foi publicada no AVAMEC pra evitar reprocessamento.
 
-A integração é opcional — sem `AVAMEC_DB_HOST` configurado o bot funciona normalmente.
+A integração é opcional. Sem `AVAMEC_DB_HOST` configurado o bot funciona normalmente.
 
 **Testando localmente com o dump**
 
@@ -204,11 +204,11 @@ Em produção, o administrador do banco do AVAMEC precisa criar um usuário some
 
 ## O que ainda falta implementar
 
-**Publicar gravações automaticamente no AVAMEC** — hoje o bot manda o link pelo Discord pra equipe publicar manualmente. O fluxo completo precisaria de acesso de escrita ao banco do AVAMEC ou da Web Services API do Moodle habilitada, além do mapeamento entre o título do evento no Calendar e o ID do curso.
+**Publicar gravações automaticamente no AVAMEC:** hoje o bot manda o link pelo Discord pra equipe publicar manualmente. O fluxo completo precisaria de acesso de escrita ao banco do AVAMEC ou da Web Services API do Moodle habilitada, além do mapeamento entre o título do evento no Calendar e o ID do curso.
 
-**Mover gravações para uma pasta específica no Drive** — o Meet salva as gravações na pasta padrão do organizador. A API do Drive permite mover depois que são criadas. Basta definir qual pasta usar e fornecer o ID dela pelo dashboard.
+**Mover gravações para uma pasta específica no Drive:** o Meet salva as gravações na pasta padrão do organizador. A API do Drive permite mover depois que são criadas. Basta definir qual pasta usar e fornecer o ID dela pelo dashboard.
 
-**Separar o agendador do servidor web** — hoje o bot roda como job agendado dentro do mesmo processo que serve o dashboard. Funciona, mas se o servidor web cair o agendador vai junto. A separação correta seria dois processos independentes, o que no Render significa dois serviços separados no `render.yaml`.
+**Separar o agendador do servidor web:** hoje o bot roda como job agendado dentro do mesmo processo que serve o dashboard. Funciona, mas se o servidor web cair o agendador vai junto. A separação correta seria dois processos independentes, o que no Render significa dois serviços separados no `render.yaml`.
 
 ---
 
