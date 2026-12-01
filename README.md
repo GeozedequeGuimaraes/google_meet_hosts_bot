@@ -176,9 +176,17 @@ Espaços do Meet criados automaticamente pelo Calendar só podem ser configurado
 
 ## Integração com o banco AVAMEC
 
-Quando configurada, a integração lê o banco MySQL do AVAMEC pra enriquecer o processamento de cada reunião. Quando uma reunião não tem co-host, ela busca o criador da reunião no banco e usa o email dele. Quando um email de co-host falha por não ser Google, envia uma notificação diretamente ao criador. Antes de buscar uma gravação no Drive, verifica se ela já foi publicada no AVAMEC pra evitar reprocessamento.
+O bot trabalha com três cenários de co-host:
 
-A integração é opcional. Sem `AVAMEC_DB_HOST` configurado o bot funciona normalmente.
+**Email válido no evento:** o bot pega o email do Calendar, configura o Meet e adiciona a pessoa como co-host diretamente.
+
+**Email inválido:** o bot tenta adicionar, falha, e precisa avisar alguém. Pra saber quem avisar, consulta o banco do AVAMEC pra descobrir quem criou o evento e manda um email pedindo pra atualizar o endereço.
+
+**Evento sem email:** o bot consulta o banco pra descobrir o criador do evento e usa o email dele como co-host.
+
+O primeiro cenário funciona sem o banco. Os outros dois dependem da integração — sem ela o bot configura o Meet mas não resolve os casos incompletos nem notifica ninguém.
+
+Antes de buscar uma gravação no Drive, o bot também verifica no banco se ela já foi publicada no AVAMEC pra evitar reprocessamento.
 
 **Testando localmente com o dump**
 
