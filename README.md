@@ -49,7 +49,7 @@ Na primeira vez que o servidor sobe, ele cria o usuário admin automaticamente. 
 ```
 *** PRIMEIRO ACESSO — GUARDE ESSA SENHA ***
 Usuário: admin
-Senha:   xK9mP2vQnR4wL
+Senha:   <senha-gerada-automaticamente>
 ```
 
 **Criando acesso para outros membros**
@@ -147,6 +147,8 @@ O `.env.example` na raiz do projeto tem todas as variáveis com comentários. Co
 |---|---|---|
 | `ADMIN_USERNAME` | `admin` | Usuário do primeiro admin |
 | `ADMIN_PASSWORD` | gerada automaticamente | Senha do primeiro admin |
+| `SESSION_SECRET` | gerada automaticamente | Chave de sessão — defina um valor fixo em produção para não invalidar sessões a cada reinício |
+| `DASHBOARD_ALLOWED_EMAILS` | | Emails autorizados separados por vírgula — quando preenchido ativa o modo OTP no lugar de senha |
 | `CALENDAR_ID` | `primary` | ID do calendário a monitorar |
 | `DAYS_AHEAD` | `1` | Quantos dias à frente o bot olha |
 | `DAYS_BEHIND` | `0` | Quantos dias atrás o bot olha |
