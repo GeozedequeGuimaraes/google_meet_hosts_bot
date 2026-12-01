@@ -1,10 +1,3 @@
-
-
-"""
-Orquestrador principal: substitui o loop gigante da v1 (rodar_bot_google)
-por uma sequencia de chamadas de API, sem navegador nenhum.
-"""
-
 import logging
 import datetime
 import re

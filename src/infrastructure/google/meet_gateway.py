@@ -1,27 +1,4 @@
-"""
-Cliente fino sobre a Google Meet REST API (v2).
-
-Este e o modulo que substitui a parte mais fragil da v1: abrir o modal
-"Opcoes da videochamada", entrar num iframe, clicar em switches e digitar
-nomes num campo esperando um "card flutuante" aparecer. Tudo isso agora e
-feito atraves do recurso spaces.members da Meet API.
-
-IMPORTANTE (leia antes de usar com credenciais reais):
-O recurso spaces.members (incluindo o papel COHOST) tornou-se disponivel
-de forma geral muito recentemente. Antes de usar em producao, confirme na
-documentacao oficial atual (developers.google.com/workspace/meet/api)
-tres coisas que podem exigir ajuste neste codigo:
-
-  1) se a sua edicao do Google Workspace ja tem esse recurso liberado;
-  2) qual e exatamente o campo do evento do Calendar que referencia o
-     "space" do Meet (ex: conferenceData.conferenceId, ou um entryPoint
-     especifico) na versao da API que voce estiver usando;
-  3) os nomes exatos dos campos de configuracao do espaco (accessType,
-     campo de controle de presenca), que tambem podem ter mudado.
-
-Este arquivo foi escrito como um prototipo pedagogico, nao como codigo
-testado contra a API real.
-"""
+# Google Meet REST API v2 — spaces, members e configurações.
 
 import logging
 import re
@@ -77,15 +54,6 @@ def extrair_codigos_meet(evento: dict) -> list[str]:
 
 
 def resolver_nome_do_space(evento: dict) -> str:
-    """Tenta descobrir o nome do espaco do Meet (ex: "spaces/abc123") a
-    partir dos dados de conferencia do evento do Calendar.
-
-    TODO: validar contra a API atual. Em algumas contas, o identificador
-    de conferencia do Calendar (conferenceId) pode nao ser diretamente o
-    nome de recurso esperado pela Meet API; pode ser necessario resolver
-    o "space" chamando spaces.get usando o codigo da reuniao (a parte
-    final da URL do tipo meet.google.com/abc-defg-hij) como referencia.
-    """
     return resolver_nome_do_space_com_servico(None, evento)
 
 

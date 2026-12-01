@@ -1,12 +1,4 @@
-"""
-Camada única de autenticação OAuth2.
-
-Diferente da v1 (que só autenticava o Gmail e reaproveitava um perfil de
-navegador para o Calendar), aqui autenticamos uma única vez com todos os
-escopos necessários para falar diretamente com as APIs REST do Google
-(Calendar, Meet e Gmail), sem precisar abrir nenhum navegador controlado
-por automação.
-"""
+# OAuth2 para Calendar, Meet, Gmail e Drive.
 
 import base64
 import os

@@ -1,12 +1,4 @@
-"""
-Serviço de incidentes — camada de negócio.
-
-Responsabilidade: regras de estado (deduplicação, máquina de estados,
-geração de IDs), coordenando o repositório de dados. Não contém SQL.
-
-A interface pública retorna Dict para compatibilidade com dashboard.py e
-orchestrator.py existentes. Internamente tudo é modelado via domain.Incident.
-"""
+# Serviço de incidentes — deduplicação, estados e histórico de tentativas.
 
 import json
 import sqlite3
